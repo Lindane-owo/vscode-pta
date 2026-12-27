@@ -1,0 +1,125 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  normalizeCookie,
+  parseProblemUrl,
+  buildSubmissionPayload,
+  extractSamples,
+  isTerminalSubmission
+} = require('../src/api/ptaClient');
+const { parsePtaHeader, buildStarterCode } = require('../src/workspace/codeHelper');
+const { normalizeOutput } = require('../src/runner/localTester');
+
+test('normalizeCookie wraps bare session value and preserves header format', () => {
+  assert.equal(normalizeCookie('abc123'), 'PTASession=abc123');
+  assert.equal(normalizeCookie('PTASession=xyz789'), 'PTASession=xyz789');
+  assert.equal(normalizeCookie('Cookie: PTASession=xyz789; foo=bar'), 'PTASession=xyz789; foo=bar');
+  assert.equal(normalizeCookie('   '), '');
+});
+
+test('parseProblemUrl parses all supported URL and shorthand formats', () => {
+  assert.deepEqual(
+    parseProblemUrl('https://pintia.cn/problem-sets/12345/exam/problems/67890'),
+    { problemSetId: '12345', problemSetProblemId: '67890' }
+  );
+  assert.deepEqual(
+    parseProblemUrl('https://pintia.cn/problem-sets/12345/exam/problems/type/7?problemSetProblemId=67890'),
+    { problemSetId: '12345', problemSetProblemId: '67890' }
+  );
+  assert.deepEqual(
+    parseProblemUrl('https://pintia.cn/problem-sets/12345/problems/67890'),
+    { problemSetId: '12345', problemSetProblemId: '67890' }
+  );
+  assert.deepEqual(
+    parseProblemUrl('12345/67890'),
+    { problemSetId: '12345', problemSetProblemId: '67890' }
+  );
+  assert.equal(parseProblemUrl('https://example.com/problem-sets/1/problems/2'), null);
+  assert.equal(parseProblemUrl('not-a-url'), null);
+});
+
+test('buildSubmissionPayload handles PROGRAMMING and CODE_COMPLETION', () => {
+  const prog = buildSubmissionPayload({
+    problemId: '42',
+    problemSetProblemId: '100',
+    problemType: 'PROGRAMMING',
+    compiler: 'GCC',
+    program: 'int main(){return 0;}'
+  });
+  assert.equal(prog.problemType, 'PROGRAMMING');
+  assert.equal(prog.details[0].problemId, '42');
+  assert.equal(prog.details[0].problemSetProblemId, '100');
+  assert.equal(prog.details[0].programmingSubmissionDetail.compiler, 'GCC');
+
+  const comp = buildSubmissionPayload({
+    problemId: '43',
+    problemSetProblemId: '101',
+    problemType: 'CODE_COMPLETION',
+    compiler: 'GCC',
+    program: 'int add(int a,int b){return a+b;}'
+  });
+  assert.equal(comp.problemType, 'CODE_COMPLETION');
+  assert.equal(comp.details[0].codeCompletionSubmissionDetail.program, 'int add(int a,int b){return a+b;}');
+});
+
+test('extractSamples extracts Chinese and English sample pairs', () => {
+  const md = `
+### 输入样例1:
+\`\`\`in
+1 2
+\`\`\`
+
+### 输出样例1:
+\`\`\`out
+3
+\`\`\`
+
+Sample Input 2
+\`\`\`
+10 20
+\`\`\`
+Sample Output 2
+\`\`\`
+30
+\`\`\`
+`;
+  const samples = extractSamples(md);
+  assert.equal(samples.length, 2);
+  assert.deepEqual(samples[0], { input: '1 2', output: '3' });
+  assert.deepEqual(samples[1], { input: '10 20', output: '30' });
+});
+
+test('isTerminalSubmission distinguishes pending vs final statuses', () => {
+  assert.equal(isTerminalSubmission({ status: 'JUDGING' }), false);
+  assert.equal(isTerminalSubmission({ status: 'WAITING' }), false);
+  assert.equal(isTerminalSubmission({ status: 'ACCEPTED' }), true);
+  assert.equal(isTerminalSubmission({ status: 'WRONG_ANSWER' }), true);
+});
+
+test('buildStarterCode and parsePtaHeader round-trip for GCC, GXX, and PYTHON3', () => {
+  for (const compiler of ['GCC', 'GXX', 'PYTHON3']) {
+    const code = buildStarterCode({
+      problemSetId: '111',
+      problemSetProblemId: '222',
+      problemId: '333',
+      problemType: 'PROGRAMMING',
+      label: '7-1',
+      title: 'A+B',
+      compiler
+    });
+    const parsed = parsePtaHeader(code);
+    assert.deepEqual(parsed, {
+      problemSetId: '111',
+      problemSetProblemId: '222',
+      problemId: '333',
+      problemType: 'PROGRAMMING'
+    });
+  }
+});
+
+test('normalizeOutput strips CR, trailing spaces, and trailing blank lines', () => {
+  assert.equal(normalizeOutput('hello   \r\nworld\t\r\n\n'), 'hello\nworld');
+});

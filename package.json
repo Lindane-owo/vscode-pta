@@ -1,0 +1,182 @@
+{
+  "name": "vscode-pta",
+  "displayName": "VSCode PTA (拼题A)",
+  "description": "Lightweight VS Code extension for Pintia (PTA / 拼题A): browse problem sets, preview problems beside your code, test samples locally, and submit code.",
+  "publisher": "lindane-owo",
+  "version": "0.1.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lindane-owo/vscode-pta.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "pta",
+    "pintia",
+    "拼题A",
+    "algorithm",
+    "OI",
+    "PAT",
+    "GPLT"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./src/extension.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "npx -y @vscode/vsce package"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "pta.quickMenu",
+        "title": "PTA: 快捷菜单",
+        "category": "PTA",
+        "icon": {
+          "dark": "media/icon.svg",
+          "light": "media/icon.svg"
+        }
+      },
+      {
+        "command": "pta.signin",
+        "title": "PTA: 登录 (设置 PTASession Cookie)",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.signout",
+        "title": "PTA: 退出登录",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.openByUrl",
+        "title": "PTA: 通过链接打开题目",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.browseProblemSets",
+        "title": "PTA: 浏览我的题目集",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.submitCode",
+        "title": "PTA: 提交当前代码",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.localTest",
+        "title": "PTA: 本地测试样例",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.lastSubmission",
+        "title": "PTA: 查看最近一次评测",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.selectCompiler",
+        "title": "PTA: 切换默认编译器",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.openInBrowser",
+        "title": "PTA: 在内置浏览器中打开 PTA",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.refreshProblemSets",
+        "title": "刷新题目集",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "pta.clearHistory",
+        "title": "清空浏览记录",
+        "icon": "$(trash)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "pta",
+          "title": "PTA (拼题A)",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "pta": [
+        {
+          "id": "pta.problemSets",
+          "name": "我的题目集"
+        },
+        {
+          "id": "pta.history",
+          "name": "最近浏览"
+        }
+      ]
+    },
+    "menus": {
+      "editor/title": [
+        {
+          "command": "pta.quickMenu",
+          "group": "navigation@102"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "pta.refreshProblemSets",
+          "when": "view == pta.problemSets",
+          "group": "navigation"
+        },
+        {
+          "command": "pta.clearHistory",
+          "when": "view == pta.history",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "PTA",
+      "properties": {
+        "pta.defaultCompiler": {
+          "type": "string",
+          "enum": [
+            "GXX",
+            "GCC",
+            "CLANGXX",
+            "PYTHON3",
+            "JAVAC"
+          ],
+          "default": "GCC",
+          "description": "提交代码时使用的默认编译器（默认为 C / GCC，可通过快捷菜单一键切换）。"
+        },
+        "pta.workspaceFolder": {
+          "type": "string",
+          "default": "",
+          "description": "保存 PTA 题解代码的目录。留空则默认使用当前打开的工作区文件夹或 ~/pta-solutions。"
+        },
+        "pta.cppCompilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "本地测试样例时使用的 C/C++ 编译器路径。留空则自动继承 C_Cpp.default.compilerPath 或系统 PATH 中的 g++。"
+        },
+        "pta.webviewViewColumn": {
+          "type": "string",
+          "enum": [
+            "Beside",
+            "Active",
+            "One",
+            "Two"
+          ],
+          "default": "Beside",
+          "description": "PTA 题面与评测结果 Webview 的打开位置。"
+        }
+      }
+    }
+  }
+}

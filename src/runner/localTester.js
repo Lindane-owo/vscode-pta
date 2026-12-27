@@ -36,8 +36,8 @@ function compileSource(compiler, sourcePath, outputPath, timeoutMs = 15000) {
     const ext = path.extname(sourcePath).toLowerCase();
     const args =
       ext === '.c'
-        ? ['-std=c17', '-O2', sourcePath, '-o', outputPath]
-        : ['-std=c++20', '-O2', sourcePath, '-o', outputPath];
+        ? ['-std=c11', '-O2', sourcePath, '-o', outputPath]
+        : ['-std=c++17', '-O2', sourcePath, '-o', outputPath];
     execFile(compiler, args, { timeout: timeoutMs }, (error, _stdout, stderr) => {
       if (error) {
         reject(new Error(stderr || error.message));

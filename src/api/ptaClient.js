@@ -134,19 +134,33 @@ function extractSamples(markdown) {
 
   const headerRegex =
     /(?:^|\n)\s*(?:#+\s*)?(?:\*\*)?\s*(输入样例|输出样例|Sample Input|Sample Output)\s*(\d*)\s*(?:[:：]|\*\*)?\s*(?:\n|$)/gi;
-  const matches = [];
+  const rawHeaders = [];
   let match;
 
   while ((match = headerRegex.exec(text)) !== null) {
     const rawKind = match[1].toLowerCase();
-    const isInput = rawKind.includes('输入') || rawKind.includes('input');
-    const indexLabel = match[2] || '';
-    const afterHeader = text.slice(match.index + match[0].length);
-    const codeMatch = afterHeader.match(/^\s*```[^\n]*\r?\n([\s\S]*?)```/);
+    rawHeaders.push({
+      isInput: rawKind.includes('输入') || rawKind.includes('input'),
+      index: match[2] || '',
+      start: match.index,
+      bodyStart: match.index + match[0].length
+    });
+  }
+
+  const matches = [];
+  for (let i = 0; i < rawHeaders.length; i += 1) {
+    const h = rawHeaders[i];
+    const nextHeaderStart = i + 1 < rawHeaders.length ? rawHeaders[i + 1].start : text.length;
+    let section = text.slice(h.bodyStart, nextHeaderStart);
+    const nextMdHeading = section.match(/\n\s*#+\s+/);
+    if (nextMdHeading) {
+      section = section.slice(0, nextMdHeading.index);
+    }
+    const codeMatch = section.match(/```[^\n]*\r?\n([\s\S]*?)```/);
     if (codeMatch) {
       matches.push({
-        kind: isInput ? 'input' : 'output',
-        index: indexLabel,
+        kind: h.isInput ? 'input' : 'output',
+        index: h.index,
         content: codeMatch[1].replace(/\r\n/g, '\n').replace(/\n$/, '')
       });
     }
@@ -177,6 +191,26 @@ function extractSamples(markdown) {
   }
 
   return samples.filter((s) => s.input !== '' || s.output !== '');
+}
+
+function extractJudgeProgramFromMarkdown(markdown) {
+  const text = String(markdown || '');
+  if (!text) {
+    return '';
+  }
+  const headerRegex =
+    /(?:^|\n)\s*(?:#+\s*)?(?:\*\*)?\s*裁判测试程序(?:样例)?\s*(?:[:：]|\*\*)?\s*(?:\n|$)/i;
+  const match = headerRegex.exec(text);
+  if (!match) {
+    return '';
+  }
+  let section = text.slice(match.index + match[0].length);
+  const nextMdHeading = section.match(/\n\s*#+\s+/);
+  if (nextMdHeading) {
+    section = section.slice(0, nextMdHeading.index);
+  }
+  const codeMatch = section.match(/```[^\n]*\r?\n([\s\S]*?)```/);
+  return codeMatch ? codeMatch[1].replace(/\r\n/g, '\n') : '';
 }
 
 function isTerminalSubmission(submission) {
@@ -479,6 +513,7 @@ module.exports = {
   parseProblemUrl,
   buildSubmissionPayload,
   extractSamples,
+  extractJudgeProgramFromMarkdown,
   isTerminalSubmission,
   extractUserFromProfile,
   extractProblemListFromResponse

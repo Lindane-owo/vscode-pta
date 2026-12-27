@@ -95,8 +95,31 @@ function resolvePythonCommand() {
   });
 }
 
+function sanitizeJudgeProgram(judgeProgram) {
+  const lines = String(judgeProgram || '').replace(/\r\n/g, '\n').split('\n');
+  const codeStartRegex =
+    /^\s*(?:#|\/\/|\/\*|int\b|void\b|char\b|double\b|float\b|long\b|short\b|unsigned\b|signed\b|struct\b|typedef\b|enum\b|const\b|static\b|extern\b|class\b|using\b|namespace\b|template\b|bool\b)/;
+  let reachedCode = false;
+  return lines
+    .map((line) => {
+      if (reachedCode || !line.trim()) {
+        return line;
+      }
+      if (codeStartRegex.test(line)) {
+        reachedCode = true;
+        return line;
+      }
+      if (/[\u4e00-\u9fff]/.test(line)) {
+        return `// ${line}`;
+      }
+      reachedCode = true;
+      return line;
+    })
+    .join('\n');
+}
+
 function spliceJudgeProgram(userCode, judgeProgram) {
-  const judge = String(judgeProgram || '');
+  const judge = sanitizeJudgeProgram(judgeProgram);
   if (!judge) {
     return null;
   }
@@ -235,6 +258,7 @@ async function runLocalTests({
 module.exports = {
   resolveCppCompiler,
   normalizeOutput,
+  sanitizeJudgeProgram,
   spliceJudgeProgram,
   runLocalTests
 };

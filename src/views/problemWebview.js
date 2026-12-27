@@ -1,7 +1,7 @@
 'use strict';
 
 const vscode = require('vscode');
-const { BASE_URL, extractSamples } = require('../api/ptaClient');
+const { BASE_URL, extractSamples, extractJudgeProgramFromMarkdown } = require('../api/ptaClient');
 
 function escapeHtml(str) {
   return String(str || '')
@@ -189,10 +189,12 @@ function normalizeProblemData(detail, fallbackMeta) {
   const timeLimit = progConfig.timeLimit ?? detail?.timeLimit ?? null;
   const memoryLimit = progConfig.memoryLimit ?? detail?.memoryLimit ?? null;
   const codeSizeLimit = progConfig.codeSizeLimit ?? null;
-  const judgeProgram =
+  const apiJudgeProgram =
     progConfig.judgeProgram ||
     detail?.problemConfig?.codeCompletionProblemConfig?.judgeProgram ||
     '';
+  const judgeProgramFromApi = Boolean(apiJudgeProgram);
+  const judgeProgram = apiJudgeProgram || extractJudgeProgramFromMarkdown(content);
   const skeleton =
     progConfig.skeleton ||
     detail?.problemConfig?.codeCompletionProblemConfig?.skeleton ||
@@ -215,6 +217,7 @@ function normalizeProblemData(detail, fallbackMeta) {
     memoryLimit,
     codeSizeLimit,
     judgeProgram,
+    judgeProgramFromApi,
     skeleton,
     samples,
     url
@@ -313,7 +316,7 @@ class ProblemWebview {
       : '';
 
     const judgeHtml =
-      p.problemType === 'CODE_COMPLETION' && p.judgeProgram
+      p.problemType === 'CODE_COMPLETION' && p.judgeProgramFromApi && p.judgeProgram
         ? `<section class="extra">
             <h2>裁判测试程序样例</h2>
             <pre><code>${escapeHtml(p.judgeProgram)}</code></pre>

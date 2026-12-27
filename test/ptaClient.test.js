@@ -8,6 +8,7 @@ const {
   parseProblemUrl,
   buildSubmissionPayload,
   extractSamples,
+  extractJudgeProgramFromMarkdown,
   isTerminalSubmission,
   extractUserFromProfile,
   extractProblemListFromResponse
@@ -95,6 +96,41 @@ Sample Output 2
   assert.deepEqual(samples[1], { input: '10 20', output: '30' });
 });
 
+test('extractSamples extracts PTA template samples with prose before fenced code blocks', () => {
+  const md = `
+### 输入样例：
+
+在这里给出一组输入。例如：
+
+\`\`\`in
+21 2
+\`\`\`
+
+### 输出样例：
+
+在这里给出相应的输出。例如：
+
+\`\`\`out
+1
+\`\`\`
+`;
+  assert.deepEqual(extractSamples(md), [{ input: '21 2', output: '1' }]);
+});
+
+test('extractJudgeProgramFromMarkdown extracts judge program code block', () => {
+  const md = `
+### 裁判测试程序样例：
+
+\`\`\`c
+#include <stdio.h>
+/* 请在这里填写答案 */
+int main() { return 0; }
+\`\`\`
+`;
+  const judge = extractJudgeProgramFromMarkdown(md);
+  assert.ok(judge.includes('请在这里填写答案'));
+});
+
 test('isTerminalSubmission distinguishes pending vs final statuses', () => {
   assert.equal(isTerminalSubmission({ status: 'JUDGING' }), false);
   assert.equal(isTerminalSubmission({ status: 'WAITING' }), false);
@@ -169,6 +205,11 @@ test('spliceJudgeProgram embeds user code into judge placeholder and handles mis
   assert.ok(combined.includes('int add(int a,int b){return a+b;}'));
   assert.ok(!combined.includes('你的代码将被嵌在这里'));
   assert.equal(spliceJudgeProgram('int f(){}', 'int main(){}'), null);
+
+  const proseJudge = '函数被调用 的例子如下：\n#include <stdio.h>\n/* 请在这里填写答案 */\nint main(){return 0;}';
+  const sanitized = spliceJudgeProgram('int getDigit(long long n){return 1;}', proseJudge);
+  assert.ok(sanitized.startsWith('// 函数被调用 的例子如下：\n#include <stdio.h>'));
+  assert.ok(sanitized.includes('int getDigit(long long n){return 1;}'));
 });
 
 test('extractPtaCookieFromCdpCookies extracts PTASession and optional JSESSIONID only from pintia.cn', () => {

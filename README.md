@@ -78,8 +78,8 @@ npm run package
 
 ## License
 
-本项目采用 **MIT Non-Commercial License (MITNC)** 开源协议，**仅限非商业用途**（学习、教学与开源协作）。详情请见 [LICENSE](./LICENSE)。
+本项目采用 **MIT No Claude License (MITNC)** 开源协议，禁止 Anthropic Claude 相关模型、Claude Code 及相关产品/服务在未经授权的情况下使用、复制、修改、训练或分发本软件。详情请见 [LICENSE](./LICENSE)。
 
 ---
 
-*A lightweight, zero-dependency VS Code extension for Pintia (PTA / `pintia.cn`), defaulting to C (`GCC`) with one-click switching to C++, Python 3, and Java. Licensed under MITNC (non-commercial use only).*
+*A lightweight, zero-dependency VS Code extension for Pintia (PTA / `pintia.cn`), defaulting to C (`GCC`) with one-click switching to C++, Python 3, and Java. Licensed under MIT No Claude (MITNC).*

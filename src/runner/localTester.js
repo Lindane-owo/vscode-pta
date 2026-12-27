@@ -95,7 +95,28 @@ function resolvePythonCommand() {
   });
 }
 
-async function runLocalTests({ vscode, outputChannel, filePath, samples, title }) {
+function spliceJudgeProgram(userCode, judgeProgram) {
+  const judge = String(judgeProgram || '');
+  if (!judge) {
+    return null;
+  }
+  const placeholderRegex =
+    /\/\*\s*(?:你的代码将被嵌在这里|请在这里填写答案|Your code will be embedded here)[\s\S]*?\*\//i;
+  if (!placeholderRegex.test(judge)) {
+    return null;
+  }
+  return judge.replace(placeholderRegex, String(userCode || ''));
+}
+
+async function runLocalTests({
+  vscode,
+  outputChannel,
+  filePath,
+  samples,
+  title,
+  problemType,
+  judgeProgram
+}) {
   outputChannel.show(true);
   outputChannel.clear();
   outputChannel.appendLine(`=== PTA 本地样例测试: ${title || path.basename(filePath)} ===`);
@@ -118,6 +139,7 @@ async function runLocalTests({ vscode, outputChannel, filePath, samples, title }
   let runCmd;
   let runArgs = [];
   let exePath = null;
+  let tempSourcePath = null;
 
   if (isPython) {
     runCmd = await resolvePythonCommand();
@@ -125,6 +147,25 @@ async function runLocalTests({ vscode, outputChannel, filePath, samples, title }
     outputChannel.appendLine(`解释器: ${runCmd}`);
   } else {
     const compiler = resolveCppCompiler(vscode, filePath);
+    let sourceToCompile = filePath;
+
+    if (problemType === 'CODE_COMPLETION') {
+      const userCode = fs.readFileSync(filePath, 'utf8');
+      if (!/\bmain\s*\(/.test(userCode)) {
+        const combined = spliceJudgeProgram(userCode, judgeProgram);
+        if (!combined) {
+          outputChannel.appendLine(
+            '当前为函数题且未检测到裁判测试程序占位符，无法单独本地编译运行，请直接点击「提交代码」由 PTA 裁判程序评测。'
+          );
+          return;
+        }
+        tempSourcePath = path.join(os.tmpdir(), `pta_judge_${Date.now()}${ext}`);
+        fs.writeFileSync(tempSourcePath, combined, 'utf8');
+        sourceToCompile = tempSourcePath;
+        outputChannel.appendLine('已自动将函数实现嵌入裁判测试程序进行本地编译。');
+      }
+    }
+
     const exeName = `pta_test_${Date.now()}${process.platform === 'win32' ? '.exe' : ''}`;
     exePath = path.join(os.tmpdir(), exeName);
 
@@ -132,10 +173,17 @@ async function runLocalTests({ vscode, outputChannel, filePath, samples, title }
     outputChannel.appendLine('正在编译...');
 
     try {
-      await compileSource(compiler, filePath, exePath);
+      await compileSource(compiler, sourceToCompile, exePath);
     } catch (err) {
       outputChannel.appendLine('\n[编译失败]');
       outputChannel.appendLine(err instanceof Error ? err.message : String(err));
+      if (tempSourcePath && fs.existsSync(tempSourcePath)) {
+        try {
+          fs.unlinkSync(tempSourcePath);
+        } catch {
+          // ignore
+        }
+      }
       return;
     }
 
@@ -170,13 +218,15 @@ async function runLocalTests({ vscode, outputChannel, filePath, samples, title }
     }
     outputChannel.appendLine(`\n=== 完成: ${passed}/${samples.length} 通过 ===`);
   } finally {
-    if (exePath) {
-      try {
-        if (fs.existsSync(exePath)) {
-          fs.unlinkSync(exePath);
+    for (const p of [exePath, tempSourcePath]) {
+      if (p) {
+        try {
+          if (fs.existsSync(p)) {
+            fs.unlinkSync(p);
+          }
+        } catch {
+          // Ignore temp cleanup failure
         }
-      } catch {
-        // Ignore temp cleanup failure
       }
     }
   }
@@ -185,5 +235,6 @@ async function runLocalTests({ vscode, outputChannel, filePath, samples, title }
 module.exports = {
   resolveCppCompiler,
   normalizeOutput,
+  spliceJudgeProgram,
   runLocalTests
 };

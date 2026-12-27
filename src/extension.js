@@ -66,13 +66,37 @@ function activate(context) {
     problemSetsProvider.refresh();
   });
 
+  let lastActiveEditor =
+    vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri.scheme === 'file'
+      ? vscode.window.activeTextEditor
+      : null;
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      if (editor && editor.document.uri.scheme === 'file') {
+        lastActiveEditor = editor;
+      }
+    })
+  );
+
+  const resolveCodeEditor = () => {
+    const active = vscode.window.activeTextEditor;
+    if (active && active.document.uri.scheme === 'file') {
+      return active;
+    }
+    if (lastActiveEditor && !lastActiveEditor.document.isClosed) {
+      return lastActiveEditor;
+    }
+    const visibleFile = vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'file');
+    return visibleFile || active || null;
+  };
+
   let lastSubmissionId = null;
   let lastSubmissionContext = null;
 
   const submissionWebview = new SubmissionWebview();
 
   const handleLocalTest = async (problem) => {
-    const editor = vscode.window.activeTextEditor;
+    const editor = resolveCodeEditor();
     if (!editor) {
       vscode.window.showWarningMessage('请先打开要测试的代码文件。');
       return;
@@ -88,7 +112,9 @@ function activate(context) {
       outputChannel,
       filePath: editor.document.fileName,
       samples: targetProblem.samples,
-      title: [targetProblem.label, targetProblem.title].filter(Boolean).join(' ')
+      title: [targetProblem.label, targetProblem.title].filter(Boolean).join(' '),
+      problemType: targetProblem.problemType,
+      judgeProgram: targetProblem.judgeProgram
     });
   };
 
@@ -100,7 +126,7 @@ function activate(context) {
       }
     }
 
-    const editor = vscode.window.activeTextEditor;
+    const editor = resolveCodeEditor();
     if (!editor) {
       vscode.window.showWarningMessage('请先打开要提交的代码文件。');
       return;
@@ -347,7 +373,7 @@ function activate(context) {
       { label: '$(globe) 内置浏览器打开 PTA', detail: '在 VS Code 内置浏览器打开 https://pintia.cn', cmd: 'pta.openInBrowser' },
       authManager.isLoggedIn
         ? { label: '$(sign-out) 退出 PTA 登录', detail: '清除本地保存的 PTASession Cookie', cmd: 'pta.signout' }
-        : { label: '$(sign-in) 登录 PTA 账号', detail: '设置 PTASession Cookie 并校验登录态', cmd: 'pta.signin' }
+        : { label: '$(sign-in) 登录 PTA 账号', detail: '拉起浏览器登录，完成后自动保存登录态', cmd: 'pta.signin' }
     ];
 
     const picked = await vscode.window.showQuickPick(items, {

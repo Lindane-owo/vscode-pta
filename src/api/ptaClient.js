@@ -192,9 +192,68 @@ function isTerminalSubmission(submission) {
   return TERMINAL_STATUSES.has(status) || !PENDING_STATUSES.has(status);
 }
 
+function extractUserFromProfile(data) {
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+  const hasProfile =
+    Boolean(data.user) ||
+    Boolean(data.userAccount) ||
+    Boolean(Array.isArray(data.studentUsers) && data.studentUsers.length > 0) ||
+    Boolean(data.bindings && typeof data.bindings === 'object' && Object.keys(data.bindings).length > 0);
+  if (!hasProfile) {
+    return null;
+  }
+
+  const userObj = data.user || {};
+  const student = Array.isArray(data.studentUsers) ? data.studentUsers[0] || {} : {};
+  const account = data.userAccount?.account || {};
+  const bindingValues =
+    data.bindings && typeof data.bindings === 'object' ? Object.values(data.bindings) : [];
+  const firstBinding = bindingValues.find((b) => b && (b.nickname || b.userId)) || bindingValues[0] || {};
+
+  const id = userObj.id || student.userId || account.userId || firstBinding.userId || '';
+  const nickname =
+    userObj.nickname ||
+    userObj.name ||
+    student.name ||
+    account.nickname ||
+    firstBinding.nickname ||
+    account.email ||
+    '已登录';
+
+  return { id: String(id), nickname: String(nickname), raw: data };
+}
+
+function extractProblemListFromResponse(data, problemSetId, defaultType) {
+  const list = Array.isArray(data?.problemSetProblems)
+    ? data.problemSetProblems
+    : Array.isArray(data?.problems)
+      ? data.problems
+      : Array.isArray(data?.summaries)
+        ? data.summaries
+        : Array.isArray(data)
+          ? data
+          : [];
+
+  return list
+    .filter((item) => item && (item.id || item.problemSetProblemId))
+    .map((item) => ({
+      ...item,
+      id: String(item.id || item.problemSetProblemId),
+      problemId: String(item.problemId || '0'),
+      problemSetId: String(problemSetId),
+      label: item.label || '',
+      title: item.title || '',
+      score: item.score,
+      problemType: item.type || defaultType
+    }));
+}
+
 class PtaClient {
   constructor(getCookieFn) {
     this._getCookie = typeof getCookieFn === 'function' ? getCookieFn : async () => '';
+    this._examIdCache = new Map();
   }
 
   async requestJson(apiPath, options = {}) {
@@ -252,13 +311,24 @@ class PtaClient {
   }
 
   async getCurrentUser() {
-    const data = await this.requestJson('/api/u/current');
-    return data?.user || data;
+    const data = await this.requestJson('/api/users/profile');
+    const user = extractUserFromProfile(data);
+    if (!user) {
+      throw new Error('无法解析 PTA 用户信息，请确认登录态有效。');
+    }
+    return user;
   }
 
   async getProblemSets({ limit = 50, page = 0 } = {}) {
     const filter = encodeURIComponent('{}');
     const data = await this.requestJson(`/api/problem-sets?filter=${filter}&limit=${limit}&page=${page}`);
+    if (data?.examIdByProblemSetId && typeof data.examIdByProblemSetId === 'object') {
+      for (const [psId, examId] of Object.entries(data.examIdByProblemSetId)) {
+        if (examId) {
+          this._examIdCache.set(String(psId), String(examId));
+        }
+      }
+    }
     if (Array.isArray(data?.problemSets)) {
       return data.problemSets;
     }
@@ -269,37 +339,62 @@ class PtaClient {
   }
 
   async getExam(problemSetId) {
-    const data = await this.requestJson(`/api/problem-sets/${encodeURIComponent(problemSetId)}/exams`);
+    const psId = String(problemSetId);
+    const cached = this._examIdCache.get(psId);
+    if (cached) {
+      return { id: cached };
+    }
+    const data = await this.requestJson(`/api/problem-sets/${encodeURIComponent(psId)}/exams`);
     const exam = data?.exam || (Array.isArray(data?.exams) ? data.exams[0] : data);
     if (!exam?.id) {
       throw new Error('无法获取该题目集的 examId，请确认你有权限访问该题目集。');
     }
+    this._examIdCache.set(psId, String(exam.id));
     return exam;
   }
 
   async getProblemSummaries(problemSetId) {
-    const types = ['PROGRAMMING', 'CODE_COMPLETION'];
+    const psId = String(problemSetId);
+    let examId = null;
+    try {
+      examId = (await this.getExam(psId))?.id || null;
+    } catch {
+      examId = null;
+    }
+
+    // Match PTA web ordering: 函数题 (CODE_COMPLETION) then 编程题 (PROGRAMMING)
+    const types = ['CODE_COMPLETION', 'PROGRAMMING'];
     const merged = [];
+    const seen = new Set();
 
     for (const problemType of types) {
-      try {
-        const data = await this.requestJson(
-          `/api/problem-sets/${encodeURIComponent(problemSetId)}/problem-summaries?problem_type=${problemType}`
+      const candidates = [];
+      if (examId) {
+        candidates.push(
+          `/api/problem-sets/${encodeURIComponent(psId)}/exam-problem-list?exam_id=${encodeURIComponent(examId)}&problem_type=${problemType}&page=0&limit=200`,
+          `/api/problem-sets/${encodeURIComponent(psId)}/exam-problems?exam_id=${encodeURIComponent(examId)}&problem_type=${problemType}&page=0&limit=200`
         );
-        const summaries = Array.isArray(data?.summaries)
-          ? data.summaries
-          : Array.isArray(data?.problemSetProblems)
-            ? data.problemSetProblems
-            : [];
-        for (const item of summaries) {
-          merged.push({
-            ...item,
-            problemSetId: String(problemSetId),
-            problemType: item.type || problemType
-          });
+      }
+      candidates.push(
+        `/api/problem-sets/${encodeURIComponent(psId)}/exam-problem-list?problem_type=${problemType}&page=0&limit=200`
+      );
+
+      for (const endpoint of candidates) {
+        try {
+          const data = await this.requestJson(endpoint);
+          const list = extractProblemListFromResponse(data, psId, problemType);
+          if (list.length > 0) {
+            for (const item of list) {
+              if (!seen.has(item.id)) {
+                seen.add(item.id);
+                merged.push(item);
+              }
+            }
+            break;
+          }
+        } catch {
+          // Try next candidate endpoint
         }
-      } catch {
-        // Ignore missing type if the problem set doesn't contain it
       }
     }
 
@@ -307,11 +402,32 @@ class PtaClient {
   }
 
   async getProblemDetail(problemSetId, problemSetProblemId, examId) {
-    const query = examId ? `?exam_id=${encodeURIComponent(examId)}` : '';
-    const data = await this.requestJson(
-      `/api/problem-sets/${encodeURIComponent(problemSetId)}/problems/${encodeURIComponent(problemSetProblemId)}${query}`
-    );
-    return data?.problemSetProblem || data;
+    const psId = encodeURIComponent(problemSetId);
+    const pid = encodeURIComponent(problemSetProblemId);
+    const candidates = [];
+    if (examId) {
+      const eid = encodeURIComponent(examId);
+      candidates.push(
+        `/api/problem-sets/${psId}/exam-problems/${pid}?exam_id=${eid}`,
+        `/api/problem-sets/${psId}/problems/${pid}?exam_id=${eid}`
+      );
+    }
+    candidates.push(`/api/problem-sets/${psId}/problems/${pid}`);
+
+    let lastErr = null;
+    for (const endpoint of candidates) {
+      try {
+        const data = await this.requestJson(endpoint);
+        return data?.problemSetProblem || data;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/HTTP (404|406)/.test(msg)) {
+          throw err;
+        }
+      }
+    }
+    throw lastErr || new Error('无法获取题目详情。');
   }
 
   async submitCode({ examId, problemId, problemSetProblemId, problemType, compiler, program }) {
@@ -363,5 +479,7 @@ module.exports = {
   parseProblemUrl,
   buildSubmissionPayload,
   extractSamples,
-  isTerminalSubmission
+  isTerminalSubmission,
+  extractUserFromProfile,
+  extractProblemListFromResponse
 };

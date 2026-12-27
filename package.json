@@ -2,6 +2,7 @@
   "name": "vscode-pta",
   "displayName": "VSCode PTA (拼题A)",
   "description": "Lightweight VS Code extension for Pintia (PTA / 拼题A): browse problem sets, preview problems beside your code, test samples locally, and submit code.",
+  "icon": "media/icon.png",
   "publisher": "lindane-owo",
   "version": "0.1.0",
   "license": "SEE LICENSE IN LICENSE",
@@ -39,13 +40,13 @@
         "title": "PTA: 快捷菜单",
         "category": "PTA",
         "icon": {
-          "dark": "media/icon.svg",
-          "light": "media/icon.svg"
+          "dark": "media/icon.png",
+          "light": "media/icon.png"
         }
       },
       {
         "command": "pta.signin",
-        "title": "PTA: 登录 (设置 PTASession Cookie)",
+        "title": "PTA: 登录",
         "category": "PTA"
       },
       {
@@ -104,7 +105,7 @@
         {
           "id": "pta",
           "title": "PTA (拼题A)",
-          "icon": "media/icon.svg"
+          "icon": "media/activitybar-icon.svg"
         }
       ]
     },

@@ -40,6 +40,27 @@ function renderInlineMarkdown(text) {
   return out;
 }
 
+function formatMemoryLimit(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) {
+    return `${escapeHtml(val)}`;
+  }
+  if (num >= 1024) {
+    const mb = num / 1024;
+    return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+  }
+  return `${num} MB`;
+}
+
+function splitTableRow(line) {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
 function renderMarkdown(markdown) {
   const src = String(markdown || '').replace(/\r\n/g, '\n');
   if (!src.trim()) {
@@ -81,6 +102,31 @@ function renderMarkdown(markdown) {
 
     if (inCode) {
       codeBuf.push(line);
+      continue;
+    }
+
+    // Markdown table: header row containing '|' followed by separator row
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
+    ) {
+      closeList();
+      const headers = splitTableRow(line);
+      const rows = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') {
+        rows.push(splitTableRow(lines[i]));
+        i += 1;
+      }
+      i -= 1;
+      html.push(
+        `<table><thead><tr>${headers
+          .map((h) => `<th>${renderInlineMarkdown(h)}</th>`)
+          .join('')}</tr></thead><tbody>${rows
+          .map((r) => `<tr>${r.map((c) => `<td>${renderInlineMarkdown(c)}</td>`).join('')}</tr>`)
+          .join('')}</tbody></table>`
+      );
       continue;
     }
 
@@ -232,7 +278,7 @@ class ProblemWebview {
     const metaChips = [
       p.score !== '' ? `分值: ${escapeHtml(p.score)}` : '',
       p.timeLimit !== null ? `时间限制: ${escapeHtml(p.timeLimit)} ms` : '',
-      p.memoryLimit !== null ? `内存限制: ${escapeHtml(p.memoryLimit)} MB` : '',
+      p.memoryLimit !== null ? `内存限制: ${formatMemoryLimit(p.memoryLimit)}` : '',
       p.codeSizeLimit !== null ? `代码长度: ${escapeHtml(p.codeSizeLimit)} KB` : ''
     ]
       .filter(Boolean)
@@ -397,6 +443,20 @@ class ProblemWebview {
     a {
       color: var(--vscode-textLink-foreground);
     }
+    table {
+      border-collapse: collapse;
+      margin: 12px 0;
+      width: auto;
+      max-width: 100%;
+    }
+    th, td {
+      border: 1px solid var(--vscode-panel-border);
+      padding: 6px 10px;
+      text-align: left;
+    }
+    th {
+      background: var(--vscode-textCodeBlock-background);
+    }
   </style>
 </head>
 <body>
@@ -446,5 +506,6 @@ class ProblemWebview {
 module.exports = {
   ProblemWebview,
   normalizeProblemData,
+  formatMemoryLimit,
   renderMarkdown
 };

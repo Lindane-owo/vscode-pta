@@ -81,7 +81,7 @@ class ProblemSetsTreeProvider {
       return [
         new InfoItem(
           '点击登录 PTA 账号',
-          '设置 PTASession Cookie',
+          '点击拉起浏览器自动登录',
           { command: 'pta.signin', title: '登录' },
           'sign-in'
         )

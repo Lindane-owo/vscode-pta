@@ -51,6 +51,20 @@ function extractCompileMessage(submission) {
   return detail?.judgeResponseContents?.[0]?.compilationResult?.error || detail?.compileMessage || '';
 }
 
+function formatTestcaseMemory(raw) {
+  if (raw === undefined || raw === null || raw === '') {
+    return '-';
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num)) {
+    return String(raw);
+  }
+  if (num > 102400) {
+    return `${Math.round(num / 1024)} KB`;
+  }
+  return `${num} KB`;
+}
+
 function extractTestcases(submission) {
   const detail = submission?.submission || submission || {};
   const details = Array.isArray(detail?.submissionDetails) ? detail.submissionDetails : [];
@@ -72,7 +86,7 @@ function extractTestcases(submission) {
         status: item.result || item.status || '-',
         score: item.score ?? '-',
         time: item.time !== undefined ? `${item.time} ms` : '-',
-        memory: item.memory !== undefined ? `${Math.round(Number(item.memory) / 1024)} KB` : '-'
+        memory: formatTestcaseMemory(item.memory)
       }));
     }
   }

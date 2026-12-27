@@ -8,10 +8,13 @@ const {
   parseProblemUrl,
   buildSubmissionPayload,
   extractSamples,
-  isTerminalSubmission
+  isTerminalSubmission,
+  extractUserFromProfile,
+  extractProblemListFromResponse
 } = require('../src/api/ptaClient');
 const { parsePtaHeader, buildStarterCode } = require('../src/workspace/codeHelper');
-const { normalizeOutput } = require('../src/runner/localTester');
+const { normalizeOutput, spliceJudgeProgram } = require('../src/runner/localTester');
+const { extractPtaCookieFromCdpCookies } = require('../src/auth/browserLogin');
 
 test('normalizeCookie wraps bare session value and preserves header format', () => {
   assert.equal(normalizeCookie('abc123'), 'PTASession=abc123');
@@ -122,4 +125,67 @@ test('buildStarterCode and parsePtaHeader round-trip for GCC, GXX, and PYTHON3',
 
 test('normalizeOutput strips CR, trailing spaces, and trailing blank lines', () => {
   assert.equal(normalizeOutput('hello   \r\nworld\t\r\n\n'), 'hello\nworld');
+});
+
+test('extractProblemListFromResponse handles problemSetProblems array and ignores count objects', () => {
+  const list = extractProblemListFromResponse(
+    {
+      problemSetProblems: [
+        { id: '101', label: '6-1', title: '杨辉三角递归实现', type: 'CODE_COMPLETION', score: 100 }
+      ]
+    },
+    '999',
+    'CODE_COMPLETION'
+  );
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, '101');
+  assert.equal(list[0].problemSetId, '999');
+  assert.equal(list[0].label, '6-1');
+  assert.equal(list[0].problemType, 'CODE_COMPLETION');
+
+  const empty = extractProblemListFromResponse(
+    { summaries: { CODE_COMPLETION: { total: 2 } } },
+    '999',
+    'CODE_COMPLETION'
+  );
+  assert.deepEqual(empty, []);
+});
+
+test('extractUserFromProfile parses real /api/users/profile shape and rejects empty payloads', () => {
+  assert.equal(extractUserFromProfile(null), null);
+  assert.equal(extractUserFromProfile({}), null);
+  const parsed = extractUserFromProfile({
+    bindings: { WECHAT: { userId: '2102399', nickname: '' } },
+    studentUsers: [{ name: 'LUMO', userId: '2102399' }],
+    userAccount: { account: {} }
+  });
+  assert.equal(parsed.id, '2102399');
+  assert.equal(parsed.nickname, 'LUMO');
+});
+
+test('spliceJudgeProgram embeds user code into judge placeholder and handles missing placeholder', () => {
+  const judge = '#include <stdio.h>\n/* 你的代码将被嵌在这里 */\nint main(){return 0;}';
+  const combined = spliceJudgeProgram('int add(int a,int b){return a+b;}', judge);
+  assert.ok(combined.includes('int add(int a,int b){return a+b;}'));
+  assert.ok(!combined.includes('你的代码将被嵌在这里'));
+  assert.equal(spliceJudgeProgram('int f(){}', 'int main(){}'), null);
+});
+
+test('extractPtaCookieFromCdpCookies extracts PTASession and optional JSESSIONID only from pintia.cn', () => {
+  assert.equal(extractPtaCookieFromCdpCookies([]), '');
+  assert.equal(
+    extractPtaCookieFromCdpCookies([
+      { name: 'PTASession', value: 'other', domain: '.example.com' }
+    ]),
+    ''
+  );
+  assert.equal(
+    extractPtaCookieFromCdpCookies([
+      { name: 'PTASession', value: 'sess123', domain: '.pintia.cn' },
+      { name: 'OTHER', value: 'ignored', domain: '.pintia.cn' },
+      { name: 'JSESSIONID', value: 'jsid456', domain: 'pintia.cn' },
+      { name: 'PTASession', value: 'wrong', domain: 'notpintia.cn' }
+    ]),
+    'PTASession=sess123; JSESSIONID=jsid456'
+  );
 });

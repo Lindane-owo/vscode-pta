@@ -32,11 +32,12 @@ npm run package
 code --install-extension vscode-pta-0.1.0.vsix
 ```
 
-### 2. 登录（获取 `PTASession` Cookie）
-1. 在浏览器中登录 [https://pintia.cn](https://pintia.cn)。
-2. 按 `F12` 打开开发者工具，切换到 **Network（网络）** 面板并刷新页面。
-3. 点击任意 `pintia.cn` 请求，在 **Request Headers** 中找到 `Cookie`，复制其中的 `PTASession=xxxxxx`（直接粘贴 `xxxxxx` 或整段 `Cookie` 字符串均可）。
-4. 在 VS Code 中点击右上角 **PTA 图标**（或按 `Ctrl+Shift+P`）执行 **`PTA: 登录 (设置 PTASession Cookie)`**，粘贴即可。
+### 2. 登录（点击直接拉起浏览器）
+1. 点击右上角 **PTA 图标** → **登录 PTA 账号**（或点击左侧活动栏的「点击登录 PTA 账号」）。
+2. 插件会直接弹出一个**独立隔离的临时 Chrome/Edge 窗口**打开 `https://pintia.cn/auth/login`（不会读取你日常浏览器的其他账号或 Cookie）。
+3. 在弹出窗口中完成登录（支持账密、验证码、微信扫码等），插件会自动校验并保存 `PTASession` 至 VS Code `SecretStorage`，随后自动关闭临时窗口。
+
+> 若未安装 Chrome/Edge，自动登录失败提示中会提供「改用手动粘贴 Cookie」兜底入口。
 
 ### 3. 开始刷题
 1. 点击右上角 **PTA 图标**，选择 **浏览我的题目集** 或 **通过链接打开题目**（支持直接粘贴 PTA 题目 URL 或 `problemSetId/problemSetProblemId`）。
@@ -48,7 +49,7 @@ code --install-extension vscode-pta-0.1.0.vsix
 | 命令 | 说明 |
 | :--- | :--- |
 | `PTA: 快捷菜单` | 打开右上角快捷操作菜单 |
-| `PTA: 登录 (设置 PTASession Cookie)` | 设置并校验登录态 |
+| `PTA: 登录` | 直接拉起浏览器自动登录 |
 | `PTA: 退出登录` | 清除本地保存的 Cookie |
 | `PTA: 切换默认编译器` | 一键切换 `GCC` (C) / `GXX` (C++) / `CLANGXX` / `PYTHON3` / `JAVAC` |
 | `PTA: 通过链接打开题目` | 粘贴 PTA 题目 URL 或 `problemSetId/problemSetProblemId` 简写 |

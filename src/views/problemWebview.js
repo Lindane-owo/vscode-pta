@@ -57,9 +57,9 @@ function renderInlineMarkdown(text) {
   out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<img src="$2" alt="$1" style="max-width:100%;">');
   // Links
   out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
-  // Bold & italic
+  // Bold & italic (CommonMark-like flanking so pointer *s1, *s2 isn't mangled into <em>)
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  out = out.replace(/(?<!\w)\*(?!\s)([^*\s](?:[^*]*[^*\s])?)\*(?!\w)/g, '<em>$1</em>');
   // Restore stashed inline code and math spans
   out = out.replace(/\x00PTA_TOK_(\d+)\x00/g, (_, idx) => tokens[Number(idx)]);
   return out;
@@ -172,6 +172,21 @@ function highlightCode(rawCode, lang = '') {
   return result;
 }
 
+function isStandalonePrototypeLine(line) {
+  const trimmed = String(line || '').trim();
+  if (!trimmed || /[\u4e00-\u9fff]/.test(trimmed)) {
+    return false;
+  }
+  const unescaped = trimmed.replace(/\\([*_])/g, '$1');
+  const firstWord = unescaped.split(/\s+/)[0].replace(/\*+$/, '');
+  if (/^(?:return|if|for|while|switch|typedef|sizeof|else|do|case)$/.test(firstWord)) {
+    return false;
+  }
+  return /^(?:(?:const|unsigned|signed|long|short|struct|enum|union|static|extern|inline)\s+)*[A-Za-z_]\w*(?:\s*\*+|\s+[A-Za-z_]\w*)*\s*\*?\s*[A-Za-z_]\w*\s*\([^;{}]*\)\s*;$/.test(
+    unescaped
+  );
+}
+
 function renderMarkdown(markdown) {
   const src = String(markdown || '').replace(/\r\n/g, '\n');
   if (!src.trim()) {
@@ -275,6 +290,13 @@ function renderMarkdown(markdown) {
 
     if (!line.trim()) {
       closeList();
+      continue;
+    }
+
+    if (isStandalonePrototypeLine(line)) {
+      closeList();
+      const proto = line.trim().replace(/\\([*_])/g, '$1');
+      html.push(`<pre><code class="language-c">${highlightCode(proto, 'c')}</code></pre>`);
       continue;
     }
 
@@ -408,6 +430,8 @@ class ProblemWebview {
           await this._handlers.onLocalTest(this._currentProblem);
         } else if (msg.type === 'submitCode' && this._handlers.onSubmitCode) {
           await this._handlers.onSubmitCode(this._currentProblem);
+        } else if (msg.type === 'switchProblem' && this._handlers.onSwitchProblem) {
+          await this._handlers.onSwitchProblem(this._currentProblem);
         }
       });
     } else {
@@ -648,6 +672,7 @@ class ProblemWebview {
     <button class="primary" data-action="createCode">开始做题</button>
     <button data-action="localTest">本地测试样例</button>
     <button class="primary" data-action="submitCode">提交代码</button>
+    <button data-action="switchProblem">切换题目</button>
     <button data-action="openExternal">网页打开</button>
   </div>
 

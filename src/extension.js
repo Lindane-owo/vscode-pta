@@ -63,7 +63,10 @@ function activate(context) {
   });
   context.subscriptions.push(problemSetsView, historyView);
 
+  const problemListCache = new Map();
+
   authManager.onDidChange(() => {
+    problemListCache.clear();
     problemSetsProvider.refresh();
   });
 
@@ -220,8 +223,150 @@ function activate(context) {
       }
     },
     onLocalTest: handleLocalTest,
-    onSubmitCode: handleSubmit
+    onSubmitCode: handleSubmit,
+    onSwitchProblem: () => switchProblemInSet()
   });
+
+  const toProblemMeta = (psId, p) => ({
+    problemSetId: String(psId),
+    problemSetProblemId: String(p.id),
+    problemType: p.problemType || 'PROGRAMMING',
+    label: p.label || '',
+    title: p.title || ''
+  });
+
+  const resolveCurrentProblemContext = () => {
+    if (problemWebview.currentProblem) {
+      return problemWebview.currentProblem;
+    }
+    const editor = resolveCodeEditor();
+    if (editor) {
+      const header = parsePtaHeader(editor.document.getText());
+      if (header) {
+        return header;
+      }
+    }
+    vscode.window.showWarningMessage('请先打开一道 PTA 题目或带 @pta 文件头的代码文件。');
+    return null;
+  };
+
+  const getProblemListForSet = async (problemSetId) => {
+    const psId = String(problemSetId);
+    if (problemListCache.has(psId)) {
+      return problemListCache.get(psId);
+    }
+    const list = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: '正在加载当前题目集列表...' },
+      () => client.getProblemSummaries(psId)
+    );
+    if (list.length > 0) {
+      problemListCache.set(psId, list);
+    }
+    return list;
+  };
+
+  const switchProblemInSet = async () => {
+    if (!authManager.isLoggedIn) {
+      const ok = await authManager.signIn();
+      if (!ok) {
+        return;
+      }
+    }
+    const ctx = resolveCurrentProblemContext();
+    if (!ctx) {
+      return;
+    }
+    try {
+      const psId = String(ctx.problemSetId);
+      const summaries = await getProblemListForSet(psId);
+      if (!summaries.length) {
+        vscode.window.showInformationMessage('当前题目集下暂无可切换的题目。');
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(
+        summaries.map((p) => {
+          const isCurrent = String(p.id) === String(ctx.problemSetProblemId);
+          const typeLabel = p.problemType === 'CODE_COMPLETION' ? '函数题' : '编程题';
+          return {
+            label: [p.label, p.title || p.id].filter(Boolean).join(' '),
+            description: `${isCurrent ? '（当前）' : ''}${typeLabel}`,
+            meta: toProblemMeta(psId, p)
+          };
+        }),
+        { title: '切换当前题目集题目（仅切换右侧题面）', placeHolder: '使用方向键或输入题号/标题搜索' }
+      );
+      if (!picked) {
+        return;
+      }
+      await openProblem(picked.meta);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      vscode.window.showErrorMessage(`加载题目列表失败：${message}`);
+    }
+  };
+
+  const stepProblemInSet = async (delta) => {
+    if (!authManager.isLoggedIn) {
+      const ok = await authManager.signIn();
+      if (!ok) {
+        return;
+      }
+    }
+    const ctx = resolveCurrentProblemContext();
+    if (!ctx) {
+      return;
+    }
+    try {
+      const psId = String(ctx.problemSetId);
+      const summaries = await getProblemListForSet(psId);
+      if (!summaries.length) {
+        vscode.window.showInformationMessage('当前题目集下暂无可切换的题目。');
+        return;
+      }
+      const idx = summaries.findIndex((p) => String(p.id) === String(ctx.problemSetProblemId));
+      if (idx === -1) {
+        await switchProblemInSet();
+        return;
+      }
+      const nextIdx = idx + delta;
+      if (nextIdx < 0) {
+        vscode.window.showInformationMessage('已经是当前题目集的第一题了。');
+        return;
+      }
+      if (nextIdx >= summaries.length) {
+        vscode.window.showInformationMessage('已经是当前题目集的最后一题了。');
+        return;
+      }
+      await openProblem(toProblemMeta(psId, summaries[nextIdx]));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      vscode.window.showErrorMessage(`切换题目失败：${message}`);
+    }
+  };
+
+  const createCurrentCode = async () => {
+    const problem = problemWebview.currentProblem;
+    if (!problem) {
+      vscode.window.showWarningMessage('请先打开一道 PTA 题目。');
+      return;
+    }
+    try {
+      await createOrOpenSolutionFile(problem, getDefaultCompiler(), vscode, context);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      vscode.window.showErrorMessage(`创建代码文件失败：${message}`);
+    }
+  };
+
+  const openCurrentInWeb = async () => {
+    const ctx = resolveCurrentProblemContext();
+    if (!ctx) {
+      return;
+    }
+    const url =
+      ctx.url || `${BASE_URL}/problem-sets/${ctx.problemSetId}/exam/problems/${ctx.problemSetProblemId}`;
+    await vscode.env.openExternal(vscode.Uri.parse(url));
+  };
 
   const openProblem = async (meta) => {
     if (!authManager.isLoggedIn) {
@@ -365,6 +510,7 @@ function activate(context) {
         vscode.window.showInformationMessage('该题目集下暂无编程题或函数题。');
         return;
       }
+      problemListCache.set(String(pickedSet.problemSet.id), summaries);
       const pickedProb = await vscode.window.showQuickPick(
         summaries.map((p) => ({
           label: [p.label, p.title || p.id].filter(Boolean).join(' '),
@@ -439,11 +585,13 @@ function activate(context) {
   const quickMenu = async () => {
     const currentCompiler = getDefaultCompiler();
     const items = [
-      { label: '$(library) 浏览我的题目集', detail: '选择题目集并打开编程题 / 函数题', cmd: 'pta.browseProblemSets' },
+      { label: '$(library) 浏览我的题目集', detail: '选择题目集并打开编程题 / 函数题（Alt+P B）', cmd: 'pta.browseProblemSets' },
+      { label: '$(arrow-swap) 切换当前题目集题目', detail: '在当前题目集内快速切换题目（Alt+P S）', cmd: 'pta.switchProblemInSet' },
+      { label: '$(file-add) 开始做题（创建/打开当前题代码）', detail: '按当前语言模板生成或打开题解文件（Alt+P C）', cmd: 'pta.createCode' },
       { label: '$(link) 通过链接打开题目', detail: '粘贴 pintia.cn 题目 URL 或 psId/pId 简写', cmd: 'pta.openByUrl' },
-      { label: '$(cloud-upload) 提交当前代码', detail: '自动识别 @pta 文件头或当前题面并轮询评测结果', cmd: 'pta.submitCode' },
-      { label: '$(beaker) 本地测试样例', detail: '自动提取题面样例并在本地编译/运行（C / C++ / Python）', cmd: 'pta.localTest' },
-      { label: '$(history) 查看最近一次评测', detail: '重新打开最近提交的评测结果面板', cmd: 'pta.lastSubmission' },
+      { label: '$(cloud-upload) 提交当前代码', detail: '自动识别 @pta 文件头或当前题面并轮询评测结果（Alt+P Enter）', cmd: 'pta.submitCode' },
+      { label: '$(beaker) 本地测试样例', detail: '自动提取题面样例并在本地编译/运行（Alt+P T）', cmd: 'pta.localTest' },
+      { label: '$(history) 查看最近一次评测', detail: '重新打开最近提交的评测结果面板（Alt+P R）', cmd: 'pta.lastSubmission' },
       { label: `$(settings-gear) 切换默认编译器（当前: ${currentCompiler}）`, detail: '一键切换 C / C++ / Clang++ / Python 3 / Java', cmd: 'pta.selectCompiler' },
       { label: '$(file-code) 编辑自定义缺省源', detail: '自定义 C / C++ / Python / Java 编程题初始代码模板', cmd: 'pta.editTemplate' },
       { label: '$(globe) 内置浏览器打开 PTA', detail: '在 VS Code 内置浏览器打开 https://pintia.cn', cmd: 'pta.openInBrowser' },
@@ -469,6 +617,11 @@ function activate(context) {
     vscode.commands.registerCommand('pta.openProblem', openProblem),
     vscode.commands.registerCommand('pta.openByUrl', openByUrl),
     vscode.commands.registerCommand('pta.browseProblemSets', browseProblemSets),
+    vscode.commands.registerCommand('pta.switchProblemInSet', switchProblemInSet),
+    vscode.commands.registerCommand('pta.prevProblem', () => stepProblemInSet(-1)),
+    vscode.commands.registerCommand('pta.nextProblem', () => stepProblemInSet(1)),
+    vscode.commands.registerCommand('pta.createCode', createCurrentCode),
+    vscode.commands.registerCommand('pta.openCurrentInWeb', openCurrentInWeb),
     vscode.commands.registerCommand('pta.startProblemSet', startProblemSet),
     vscode.commands.registerCommand('pta.submitCode', () => handleSubmit(null)),
     vscode.commands.registerCommand('pta.localTest', () => handleLocalTest(null)),
@@ -477,7 +630,10 @@ function activate(context) {
     vscode.commands.registerCommand('pta.editTemplate', () => editStarterTemplate(vscode, context)),
     vscode.commands.registerCommand('pta.openInBrowser', openInBrowser),
     vscode.commands.registerCommand('pta.checkUpdate', () => checkForUpdates(context, vscode, { silent: false })),
-    vscode.commands.registerCommand('pta.refreshProblemSets', () => problemSetsProvider.refresh()),
+    vscode.commands.registerCommand('pta.refreshProblemSets', () => {
+      problemListCache.clear();
+      problemSetsProvider.refresh();
+    }),
     vscode.commands.registerCommand('pta.clearHistory', () => historyProvider.clear())
   );
 

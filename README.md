@@ -18,10 +18,10 @@
 ### 1. 安装插件
 
 **方式一：从 GitHub Releases 下载安装包（推荐）**
-1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.7.vsix`。
+1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.8.vsix`。
 2. 在终端运行：
    ```bash
-   code --install-extension vscode-pta-0.1.7.vsix
+   code --install-extension vscode-pta-0.1.8.vsix
    ```
    或在扩展面板（`Ctrl+Shift+X`）右上角菜单选择 **从 VSIX 安装...**。
 
@@ -30,7 +30,7 @@
 git clone https://github.com/Lindane-owo/vscode-pta.git
 cd vscode-pta
 npm run package
-code --install-extension vscode-pta-0.1.7.vsix
+code --install-extension vscode-pta-0.1.8.vsix
 ```
 
 ### 2. 登录（点击直接拉起浏览器）
@@ -56,11 +56,29 @@ code --install-extension vscode-pta-0.1.7.vsix
 | `PTA: 编辑自定义缺省源` | 打开或重置 C / C++ / Python / Java 编程题缺省源模板文件 |
 | `PTA: 通过链接打开题目` | 粘贴 PTA 题目 URL 或 `problemSetId/problemSetProblemId` 简写 |
 | `PTA: 浏览我的题目集` | 快速选择题目集与题目 |
+| `PTA: 切换当前题目集题目` | 在当前题目集内快速切换题目（仅切换右侧题面） |
+| `PTA: 上一题` / `PTA: 下一题` | 在当前题目集内前后翻题 |
+| `PTA: 开始做题（创建/打开当前题代码）` | 根据模板创建或打开当前题目代码文件 |
+| `PTA: 在网页中打开当前题目` | 在系统默认浏览器打开当前题目页面 |
 | `PTA: 提交当前代码` | 提交当前活动编辑器代码并轮询评测结果 |
 | `PTA: 本地测试样例` | 在本地编译/运行当前题目样例（支持 C / C++ / Python） |
 | `PTA: 查看最近一次评测` | 重新打开最近一次评测结果面板 |
 | `PTA: 在内置浏览器中打开 PTA` | 在 VS Code 内置浏览器中打开 `https://pintia.cn` |
 | `PTA: 检查更新` | 手动检查 GitHub 最新 Release 并支持一键覆盖更新 |
+
+## 全键盘快捷键（`Alt+P` 和弦前缀）
+
+| 快捷键 | 功能 |
+| :--- | :--- |
+| `Alt+P P` | 打开 PTA 快捷菜单 |
+| `Alt+P B` | 浏览我的题目集 |
+| `Alt+P S` | 切换当前题目集题目（支持方向键/搜索/回车） |
+| `Alt+P [` / `Alt+P ]` | 上一题 / 下一题 |
+| `Alt+P C` | 开始做题（创建/打开代码并定位 `$0`） |
+| `Alt+P T` | 本地测试样例 |
+| `Alt+P Enter` | 提交当前代码 |
+| `Alt+P R` | 查看/刷新最近一次评测 |
+| `Alt+P W` | 在网页中打开当前题目 |
 
 ## 配置项
 

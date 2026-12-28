@@ -4,7 +4,7 @@
   "description": "Lightweight VS Code extension for Pintia (PTA / 拼题A): browse problem sets, preview problems beside your code, test samples locally, and submit code.",
   "icon": "media/icon.png",
   "publisher": "lindane-owo",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -65,6 +65,31 @@
         "category": "PTA"
       },
       {
+        "command": "pta.switchProblemInSet",
+        "title": "PTA: 切换当前题目集题目",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.prevProblem",
+        "title": "PTA: 上一题",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.nextProblem",
+        "title": "PTA: 下一题",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.createCode",
+        "title": "PTA: 开始做题（创建/打开当前题代码）",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.openCurrentInWeb",
+        "title": "PTA: 在网页中打开当前题目",
+        "category": "PTA"
+      },
+      {
         "command": "pta.submitCode",
         "title": "PTA: 提交当前代码",
         "category": "PTA"
@@ -109,6 +134,18 @@
         "title": "清空浏览记录",
         "icon": "$(trash)"
       }
+    ],
+    "keybindings": [
+      { "command": "pta.quickMenu", "key": "alt+p p" },
+      { "command": "pta.browseProblemSets", "key": "alt+p b" },
+      { "command": "pta.switchProblemInSet", "key": "alt+p s" },
+      { "command": "pta.prevProblem", "key": "alt+p [" },
+      { "command": "pta.nextProblem", "key": "alt+p ]" },
+      { "command": "pta.createCode", "key": "alt+p c" },
+      { "command": "pta.localTest", "key": "alt+p t" },
+      { "command": "pta.submitCode", "key": "alt+p enter" },
+      { "command": "pta.lastSubmission", "key": "alt+p r" },
+      { "command": "pta.openCurrentInWeb", "key": "alt+p w" }
     ],
     "viewsContainers": {
       "activitybar": [

@@ -857,3 +857,92 @@ test('SubmissionWebview renders null score as -, keeps 0, shows timeout notice a
   assert.ok(zeroScoreHtml.includes('得分: <strong>0</strong>'));
   assert.ok(!zeroScoreHtml.includes('PTA 评测排队较久'));
 });
+
+test('renderMarkdown highlights standalone C prototypes and preserves pointer asterisks', () => {
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'vscode') {
+      return {
+        workspace: { getConfiguration: () => ({ get: () => 'Beside' }) },
+        ViewColumn: { Beside: -2, Active: -1, One: 1, Two: 2 }
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  let renderMarkdown;
+  try {
+    delete require.cache[require.resolve('../src/views/problemWebview')];
+    ({ renderMarkdown } = require('../src/views/problemWebview'));
+  } finally {
+    Module._load = origLoad;
+  }
+
+  const swapHtml = renderMarkdown('void Swap(STUDENT *s1,STUDENT *s2) ;');
+  assert.ok(swapHtml.startsWith('<pre><code class="language-c">'));
+  assert.ok(swapHtml.includes('tok-type'));
+  assert.ok(swapHtml.includes('tok-fn'));
+  assert.ok(swapHtml.includes('tok-macro'));
+  assert.equal((swapHtml.match(/\*/g) || []).length, 2);
+  assert.ok(!swapHtml.includes('<em>'));
+
+  const sortHtml = renderMarkdown('void Sort(STUDENT a[],int size) ;');
+  assert.ok(sortHtml.startsWith('<pre><code class="language-c">'));
+
+  const proseHtml = renderMarkdown('参数 *s1 和 *s2 是指针，且 *斜体* 正常');
+  assert.equal(proseHtml, '<p>参数 *s1 和 *s2 是指针，且 <em>斜体</em> 正常</p>');
+});
+
+test('ProblemWebview includes switchProblem action and package.json commands/keybindings are all registered', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'vscode') {
+      return {
+        workspace: { getConfiguration: () => ({ get: () => 'Beside' }) },
+        ViewColumn: { Beside: -2, Active: -1, One: 1, Two: 2 }
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  let ProblemWebview;
+  try {
+    delete require.cache[require.resolve('../src/views/problemWebview')];
+    ({ ProblemWebview } = require('../src/views/problemWebview'));
+  } finally {
+    Module._load = origLoad;
+  }
+
+  const html = new ProblemWebview()._buildHtml({
+    label: '6-1',
+    title: 'Test',
+    problemType: 'CODE_COMPLETION',
+    score: 100,
+    timeLimit: 400,
+    memoryLimit: 64,
+    codeSizeLimit: 16,
+    content: 'test',
+    isHtml: false,
+    samples: [],
+    judgeProgram: '',
+    judgeProgramFromApi: false
+  });
+  assert.ok(html.includes('data-action="switchProblem"'));
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  const extSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8');
+  for (const cmd of pkg.contributes.commands) {
+    assert.ok(
+      extSrc.includes(`registerCommand('${cmd.command}'`),
+      `Command ${cmd.command} not registered in extension.js`
+    );
+  }
+  for (const kb of pkg.contributes.keybindings) {
+    assert.ok(
+      extSrc.includes(`registerCommand('${kb.command}'`),
+      `Keybinding command ${kb.command} not registered in extension.js`
+    );
+  }
+});

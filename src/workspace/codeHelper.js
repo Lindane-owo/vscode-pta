@@ -158,6 +158,75 @@ function sanitizeFileName(name) {
     .slice(0, 60);
 }
 
+function sanitizeAsciiToken(str) {
+  return String(str || '')
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[_-]+|[_-]+$/g, '');
+}
+
+function getShortProblemId(problemMeta) {
+  const raw = String(problemMeta.problemSetProblemId || problemMeta.problemId || '0').replace(/[^A-Za-z0-9]/g, '');
+  if (!raw) {
+    return '0';
+  }
+  return raw.slice(-6);
+}
+
+function isSameProblemFile(filePath, problemMeta) {
+  const content = readFileIfRegular(filePath);
+  if (content === null) {
+    return false;
+  }
+  const header = parsePtaHeader(content);
+  if (!header) {
+    return false;
+  }
+  return (
+    String(header.problemSetId) === String(problemMeta.problemSetId) &&
+    String(header.problemSetProblemId) === String(problemMeta.problemSetProblemId)
+  );
+}
+
+function resolveSolutionFilePath({ targetDir, problemMeta, compiler, fileNameStyle = 'ascii' }) {
+  const ext = getExtensionForCompiler(compiler);
+  const shortId = getShortProblemId(problemMeta);
+  const fullId = sanitizeAsciiToken(problemMeta.problemSetProblemId || problemMeta.problemId || '0') || '0';
+  const asciiLabel = sanitizeAsciiToken(problemMeta.label);
+
+  const pickUnique = (dir, candidates) => {
+    for (const name of candidates) {
+      const candidatePath = path.join(dir, name);
+      if (!fs.existsSync(candidatePath) || isSameProblemFile(candidatePath, problemMeta)) {
+        return candidatePath;
+      }
+    }
+    return path.join(dir, candidates[candidates.length - 1]);
+  };
+
+  if (fileNameStyle === 'title') {
+    const baseName = sanitizeFileName(
+      [problemMeta.label, problemMeta.title || problemMeta.problemSetProblemId].filter(Boolean).join('_')
+    );
+    return path.join(targetDir, `${baseName}${ext}`);
+  }
+
+  if (fileNameStyle === 'id') {
+    return path.join(targetDir, `${fullId}${ext}`);
+  }
+
+  const candidates = asciiLabel
+    ? [`${asciiLabel}${ext}`, `${asciiLabel}_${shortId}${ext}`, `${asciiLabel}_${fullId}${ext}`]
+    : [`pta_${shortId}${ext}`, `pta_${fullId}${ext}`];
+
+  if (fileNameStyle === 'byProblemSet') {
+    const psDir = path.join(targetDir, sanitizeAsciiToken(problemMeta.problemSetId) || 'default');
+    return pickUnique(psDir, candidates);
+  }
+
+  return pickUnique(targetDir, candidates);
+}
+
 function parsePtaHeader(text) {
   const head = String(text || '').split(/\r?\n/).slice(0, 20);
   for (const line of head) {
@@ -265,17 +334,13 @@ async function createOrOpenSolutionFile(problemMeta, compiler, vscode, context =
   const cfg = vscode.workspace.getConfiguration('pta');
   const configuredDir = String(cfg.get('workspaceFolder') || '').trim();
   const configuredFiles = cfg.get('templateFiles', {});
+  const fileNameStyle = String(cfg.get('fileNameStyle', 'ascii') || 'ascii').trim();
   const globalStorageDir = context && context.globalStorageUri ? context.globalStorageUri.fsPath : '';
   const activeFolder = vscode.workspace.workspaceFolders?.[0]?.uri?.fsPath;
   const targetDir = resolveTargetDirectory(configuredDir, activeFolder);
 
-  fs.mkdirSync(targetDir, { recursive: true });
-
-  const ext = getExtensionForCompiler(compiler);
-  const baseName = sanitizeFileName(
-    [problemMeta.label, problemMeta.title || problemMeta.problemSetProblemId].filter(Boolean).join('_')
-  );
-  const filePath = path.join(targetDir, `${baseName}${ext}`);
+  const filePath = resolveSolutionFilePath({ targetDir, problemMeta, compiler, fileNameStyle });
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
   let cursor = null;
   if (!fs.existsSync(filePath)) {
@@ -412,6 +477,7 @@ module.exports = {
   buildStarterCodeWithCursor,
   buildStarterCode,
   resolveTargetDirectory,
+  resolveSolutionFilePath,
   createOrOpenSolutionFile,
   editStarterTemplate
 };

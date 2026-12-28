@@ -171,6 +171,23 @@
           "default": "",
           "description": "保存 PTA 题解代码的目录。留空则自动保存在当前工作区的 PTA 文件夹内（不存在时自动创建），无工作区时保存至 ~/PTA。"
         },
+        "pta.fileNameStyle": {
+          "type": "string",
+          "enum": [
+            "ascii",
+            "title",
+            "byProblemSet",
+            "id"
+          ],
+          "enumDescriptions": [
+            "纯英文题号命名（如 7-1.c；不同题撞名时自动追加后 6 位 ID，避开 Windows MinGW 中文路径乱码）",
+            "题号 + 标题（如 7-1_杨辉三角递归实现.c，可能含中文）",
+            "按题目集分子目录 + 纯英文题号（如 <题目集ID>/7-1.c）",
+            "纯题目 ID 命名（如 2137081547398279168.c）"
+          ],
+          "default": "ascii",
+          "description": "新建 PTA 题解文件的命名方式。默认为纯英文题号（撞名自动加短 ID 后缀），避免 Windows MinGW/GDB 中文文件名问题。"
+        },
         "pta.cppCompilerPath": {
           "type": "string",
           "default": "",

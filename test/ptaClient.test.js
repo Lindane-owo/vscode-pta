@@ -23,7 +23,8 @@ const {
   renderTemplateContent,
   extractCursorPosition,
   resolveCustomTemplate,
-  resolveTargetDirectory
+  resolveTargetDirectory,
+  resolveSolutionFilePath
 } = require('../src/workspace/codeHelper');
 const { normalizeOutput, spliceJudgeProgram } = require('../src/runner/localTester');
 const { extractPtaCookieFromCdpCookies } = require('../src/auth/browserLogin');
@@ -595,6 +596,85 @@ test('resolveCustomTemplate prioritizes configuredFiles over managed template ov
     });
     assert.equal(fromExt.source, 'configured');
     assert.equal(fromExt.content, '// external');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('resolveSolutionFilePath supports ascii collision-safe, byProblemSet, title, and id modes', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vscode-pta-name-'));
+  try {
+    const p1 = {
+      problemSetId: '100',
+      problemSetProblemId: '2137081547398279168',
+      problemId: '1',
+      label: '7-1',
+      title: '杨辉三角递归实现'
+    };
+    const p2 = {
+      problemSetId: '200',
+      problemSetProblemId: '2137081547398999999',
+      problemId: '2',
+      label: '7-1',
+      title: '游戏通关'
+    };
+    const noLabel = {
+      problemSetId: '200',
+      problemSetProblemId: '2137081547398123456',
+      problemId: '3',
+      label: '',
+      title: '中文标题'
+    };
+
+    // First 7-1 gets clean 7-1.c
+    const firstPath = resolveSolutionFilePath({
+      targetDir: tmpRoot,
+      problemMeta: p1,
+      compiler: 'GCC',
+      fileNameStyle: 'ascii'
+    });
+    assert.equal(firstPath, path.join(tmpRoot, '7-1.c'));
+
+    // Write p1 with @pta header; reopening p1 reuses 7-1.c
+    fs.writeFileSync(
+      firstPath,
+      '// @pta problemSetId=100 problemSetProblemId=2137081547398279168 problemId=1 problemType=PROGRAMMING\n',
+      'utf8'
+    );
+    assert.equal(
+      resolveSolutionFilePath({ targetDir: tmpRoot, problemMeta: p1, compiler: 'GCC', fileNameStyle: 'ascii' }),
+      firstPath
+    );
+
+    // Different problem with same label 7-1 gets short ID suffix
+    assert.equal(
+      resolveSolutionFilePath({ targetDir: tmpRoot, problemMeta: p2, compiler: 'GCC', fileNameStyle: 'ascii' }),
+      path.join(tmpRoot, '7-1_999999.c')
+    );
+
+    // Missing/non-ASCII label falls back to pta_<last6>.c
+    assert.equal(
+      resolveSolutionFilePath({ targetDir: tmpRoot, problemMeta: noLabel, compiler: 'GCC', fileNameStyle: 'ascii' }),
+      path.join(tmpRoot, 'pta_123456.c')
+    );
+
+    // Other modes
+    assert.equal(
+      resolveSolutionFilePath({ targetDir: tmpRoot, problemMeta: p1, compiler: 'GCC', fileNameStyle: 'byProblemSet' }),
+      path.join(tmpRoot, '100', '7-1.c')
+    );
+    assert.equal(
+      resolveSolutionFilePath({ targetDir: tmpRoot, problemMeta: p1, compiler: 'GCC', fileNameStyle: 'title' }),
+      path.join(tmpRoot, '7-1_杨辉三角递归实现.c')
+    );
+    assert.equal(
+      resolveSolutionFilePath({ targetDir: tmpRoot, problemMeta: p1, compiler: 'GCC', fileNameStyle: 'id' }),
+      path.join(tmpRoot, '2137081547398279168.c')
+    );
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

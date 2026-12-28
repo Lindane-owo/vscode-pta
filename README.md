@@ -66,6 +66,7 @@ code --install-extension vscode-pta-0.1.4.vsix
 
 - `pta.defaultCompiler`：默认提交编译器（`GCC`、`GXX`、`CLANGXX`、`PYTHON3`、`JAVAC`，默认 `GCC`）。
 - `pta.workspaceFolder`：保存题解代码的目录（留空则自动保存在当前工作区的 `PTA` 文件夹内，不存在时自动创建；无工作区时保存至 `~/PTA`）。
+- `pta.fileNameStyle`：新建题解文件的命名方式（默认 `ascii` 纯英文题号，如 `7-1.c`，撞名时自动追加后 6 位 ID 以避开 Windows MinGW/GDB 中文文件名乱码；可选 `title`、`byProblemSet`、`id`）。
 - `pta.cppCompilerPath`：本地测试样例的 C/C++ 编译器路径（留空则自动继承 `C_Cpp.default.compilerPath` 或系统 PATH 中的 `gcc`/`g++`）。
 - `pta.webviewViewColumn`：题面与评测面板的打开位置（默认 `Beside`）。
 - `pta.checkUpdates`：是否在每次启动 VS Code 时自动静默检查 GitHub 新版本（默认 `true`）。

@@ -6,7 +6,7 @@
 
 - **编辑器右上角快捷菜单**：常驻 `PTA` 图标按钮（`editor/title`），一键唤出快捷操作菜单。
 - **安全的 Cookie 登录**：通过 VS Code `SecretStorage` 安全保存 `PTASession` Cookie，底部状态栏实时显示登录状态。
-- **我的题目集与最近浏览**：左侧活动栏提供 TreeView 浏览已加入的题目集（支持编程题 `PROGRAMMING` 与函数题 `CODE_COMPLETION`）与历史记录。
+- **我的题目集与最近浏览**：左侧活动栏提供 TreeView 浏览已加入的题目集（支持编程题 `PROGRAMMING` 与函数题 `CODE_COMPLETION`）与历史记录；遇到尚未开启答题的新题目集时会先安全弹窗确认（避免误触限时考试计时），再一键开启并加载题目。
 - **右侧分屏题面预览**：支持从题目集或粘贴链接打开题面，渲染 Markdown、KaTeX 公式、时间/内存限制、函数题裁判程序与带一键复制的样例卡片。
 - **自动生成代码文件与一键提交**：自动在文件顶部写入 `@pta` 元信息注释；支持自定义编程题缺省源（模板文件 + 常用占位符 + `$0` 光标定位）；一键提交并轮询实时判题结果、编译错误日志与测试点明细。
 - **本地样例测试（支持 C / C++ / Python）**：自动提取题面样例，调用本地编译器（C/C++ 优先读取 `pta.cppCompilerPath` / `C_Cpp.default.compilerPath`）或 Python 解释器逐样例比对输出。
@@ -18,10 +18,10 @@
 ### 1. 安装插件
 
 **方式一：从 GitHub Releases 下载安装包（推荐）**
-1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.4.vsix`。
+1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.5.vsix`。
 2. 在终端运行：
    ```bash
-   code --install-extension vscode-pta-0.1.4.vsix
+   code --install-extension vscode-pta-0.1.5.vsix
    ```
    或在扩展面板（`Ctrl+Shift+X`）右上角菜单选择 **从 VSIX 安装...**。
 
@@ -30,7 +30,7 @@
 git clone https://github.com/Lindane-owo/vscode-pta.git
 cd vscode-pta
 npm run package
-code --install-extension vscode-pta-0.1.4.vsix
+code --install-extension vscode-pta-0.1.5.vsix
 ```
 
 ### 2. 登录（点击直接拉起浏览器）

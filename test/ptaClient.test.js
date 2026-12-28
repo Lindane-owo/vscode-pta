@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  PtaClient,
   normalizeCookie,
   parseProblemUrl,
   buildSubmissionPayload,
@@ -677,5 +678,61 @@ test('resolveSolutionFilePath supports ascii collision-safe, byProblemSet, title
     );
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('PtaClient tryGetExam, startExam, and getProblemSummariesWithStatus handle unopened problem sets', async () => {
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  let started = false;
+
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || 'GET' });
+    const u = String(url);
+    if (u.endsWith('/api/problem-sets/900/exams') && (options.method || 'GET') === 'GET') {
+      if (!started) {
+        return { ok: false, status: 404, text: async () => '' };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ exam: { id: 'exam-777' } }) };
+    }
+    if (u.endsWith('/api/problem-sets/900/exams') && options.method === 'POST') {
+      started = true;
+      return { ok: true, status: 200, text: async () => JSON.stringify({ exam: { id: 'exam-777' } }) };
+    }
+    if (u.includes('/exam-problem-list') && u.includes('exam_id=exam-777') && u.includes('problem_type=CODE_COMPLETION')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            problemSetProblems: [
+              { id: '601', problemId: '1', label: '6-1', title: '动态内存分配函数_1', type: 'CODE_COMPLETION' }
+            ]
+          })
+      };
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ problemSetProblems: [] }) };
+  };
+
+  try {
+    const client = new PtaClient(async () => 'PTASession=test');
+    assert.equal(await client.tryGetExam('900'), null);
+
+    const before = await client.getProblemSummariesWithStatus('900');
+    assert.equal(before.examId, null);
+    assert.equal(before.needsStart, true);
+    assert.deepEqual(before.summaries, []);
+
+    const exam = await client.startExam('900');
+    assert.equal(exam.id, 'exam-777');
+    assert.ok(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/problem-sets/900/exams')));
+
+    const after = await client.getProblemSummariesWithStatus('900');
+    assert.equal(after.examId, 'exam-777');
+    assert.equal(after.needsStart, false);
+    assert.equal(after.summaries.length, 1);
+    assert.equal(after.summaries[0].label, '6-1');
+  } finally {
+    globalThis.fetch = origFetch;
   }
 });

@@ -107,7 +107,21 @@ class ProblemSetsTreeProvider {
         return this._cache.get(psId);
       }
       try {
-        const summaries = await this._client.getProblemSummaries(psId);
+        const { summaries, needsStart } = await this._client.getProblemSummariesWithStatus(psId);
+        if (needsStart) {
+          return [
+            new InfoItem(
+              '尚未开启答题（点击开启并加载）',
+              '限时考试请确认后再开启',
+              {
+                command: 'pta.startProblemSet',
+                title: '开启并加载题目',
+                arguments: [element.problemSet]
+              },
+              'play-circle'
+            )
+          ];
+        }
         const items = summaries.length
           ? summaries.map((s) => new ProblemItem(s, psId))
           : [new InfoItem('无编程题或函数题', '', null, 'circle-slash')];

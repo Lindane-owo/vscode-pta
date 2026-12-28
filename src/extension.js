@@ -261,6 +261,55 @@ function activate(context) {
     await openProblem(parsed);
   };
 
+  const startProblemSet = async (problemSet) => {
+    if (!problemSet || !problemSet.id) {
+      return false;
+    }
+    if (!authManager.isLoggedIn) {
+      const ok = await authManager.signIn();
+      if (!ok) {
+        return false;
+      }
+    }
+    const psId = String(problemSet.id);
+    const psName = problemSet.name || problemSet.title || `题目集 ${psId}`;
+    const webUrl = `${BASE_URL}/problem-sets/${psId}`;
+
+    const choice = await vscode.window.showWarningMessage(
+      `「${psName}」尚未开启答题，是否现在开启并加载题目？（若为限时考试，开启后可能会开始计时）`,
+      { modal: true },
+      '开启并加载',
+      '在网页打开'
+    );
+    if (choice === '在网页打开') {
+      await vscode.env.openExternal(vscode.Uri.parse(webUrl));
+      return false;
+    }
+    if (choice !== '开启并加载') {
+      return false;
+    }
+
+    try {
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `正在开启「${psName}」...` },
+        () => client.startExam(psId)
+      );
+      problemSetsProvider.refresh();
+      vscode.window.showInformationMessage(`已开启「${psName}」并刷新题目列表。`);
+      return true;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const fallback = await vscode.window.showErrorMessage(
+        `开启题目集失败：${message}`,
+        '在网页打开'
+      );
+      if (fallback === '在网页打开') {
+        await vscode.env.openExternal(vscode.Uri.parse(webUrl));
+      }
+      return false;
+    }
+  };
+
   const browseProblemSets = async () => {
     if (!authManager.isLoggedIn) {
       const ok = await authManager.signIn();
@@ -289,10 +338,20 @@ function activate(context) {
         return;
       }
 
-      const summaries = await vscode.window.withProgress(
+      let { summaries, needsStart } = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: '正在加载题目列表...' },
-        () => client.getProblemSummaries(pickedSet.problemSet.id)
+        () => client.getProblemSummariesWithStatus(pickedSet.problemSet.id)
       );
+      if (needsStart) {
+        const started = await startProblemSet(pickedSet.problemSet);
+        if (!started) {
+          return;
+        }
+        summaries = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: '正在加载题目列表...' },
+          () => client.getProblemSummaries(pickedSet.problemSet.id)
+        );
+      }
       if (!summaries.length) {
         vscode.window.showInformationMessage('该题目集下暂无编程题或函数题。');
         return;
@@ -395,6 +454,7 @@ function activate(context) {
     vscode.commands.registerCommand('pta.openProblem', openProblem),
     vscode.commands.registerCommand('pta.openByUrl', openByUrl),
     vscode.commands.registerCommand('pta.browseProblemSets', browseProblemSets),
+    vscode.commands.registerCommand('pta.startProblemSet', startProblemSet),
     vscode.commands.registerCommand('pta.submitCode', () => handleSubmit(null)),
     vscode.commands.registerCommand('pta.localTest', () => handleLocalTest(null)),
     vscode.commands.registerCommand('pta.lastSubmission', lastSubmission),

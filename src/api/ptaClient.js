@@ -517,28 +517,72 @@ class PtaClient {
     return [];
   }
 
-  async getExam(problemSetId) {
+  async tryGetExam(problemSetId) {
     const psId = String(problemSetId);
     const cached = this._examIdCache.get(psId);
     if (cached) {
       return { id: cached };
     }
-    const data = await this.requestJson(`/api/problem-sets/${encodeURIComponent(psId)}/exams`);
-    const exam = data?.exam || (Array.isArray(data?.exams) ? data.exams[0] : data);
+    try {
+      const data = await this.requestJson(`/api/problem-sets/${encodeURIComponent(psId)}/exams`);
+      const exam = data?.exam || (Array.isArray(data?.exams) ? data.exams[0] : data);
+      if (!exam?.id) {
+        return null;
+      }
+      this._examIdCache.set(psId, String(exam.id));
+      return exam;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/HTTP 404/.test(msg)) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  async getExam(problemSetId) {
+    const exam = await this.tryGetExam(problemSetId);
     if (!exam?.id) {
       throw new Error('无法获取该题目集的 examId，请确认你有权限访问该题目集。');
     }
-    this._examIdCache.set(psId, String(exam.id));
     return exam;
   }
 
-  async getProblemSummaries(problemSetId) {
+  async startExam(problemSetId) {
     const psId = String(problemSetId);
-    let examId = null;
     try {
-      examId = (await this.getExam(psId))?.id || null;
-    } catch {
-      examId = null;
+      const data = await this.requestJson(`/api/problem-sets/${encodeURIComponent(psId)}/exams`, {
+        method: 'POST',
+        body: {}
+      });
+      const examId = data?.exam?.id || data?.examId || data?.id || '';
+      if (examId) {
+        this._examIdCache.set(psId, String(examId));
+        return { id: String(examId), raw: data };
+      }
+      const fetched = await this.tryGetExam(psId);
+      if (fetched?.id) {
+        return fetched;
+      }
+      throw new Error('开启题目集成功但未返回 examId，请尝试在网页端打开一次。');
+    } catch (err) {
+      const existing = await this.tryGetExam(psId).catch(() => null);
+      if (existing?.id) {
+        return existing;
+      }
+      throw err;
+    }
+  }
+
+  async getProblemSummaries(problemSetId, { examId } = {}) {
+    const psId = String(problemSetId);
+    let resolvedExamId = examId;
+    if (resolvedExamId === undefined) {
+      try {
+        resolvedExamId = (await this.tryGetExam(psId))?.id || null;
+      } catch {
+        resolvedExamId = null;
+      }
     }
 
     // Match PTA web ordering: 函数题 (CODE_COMPLETION) then 编程题 (PROGRAMMING)
@@ -548,10 +592,10 @@ class PtaClient {
 
     for (const problemType of types) {
       const candidates = [];
-      if (examId) {
+      if (resolvedExamId) {
         candidates.push(
-          `/api/problem-sets/${encodeURIComponent(psId)}/exam-problem-list?exam_id=${encodeURIComponent(examId)}&problem_type=${problemType}&page=0&limit=200`,
-          `/api/problem-sets/${encodeURIComponent(psId)}/exam-problems?exam_id=${encodeURIComponent(examId)}&problem_type=${problemType}&page=0&limit=200`
+          `/api/problem-sets/${encodeURIComponent(psId)}/exam-problem-list?exam_id=${encodeURIComponent(resolvedExamId)}&problem_type=${problemType}&page=0&limit=200`,
+          `/api/problem-sets/${encodeURIComponent(psId)}/exam-problems?exam_id=${encodeURIComponent(resolvedExamId)}&problem_type=${problemType}&page=0&limit=200`
         );
       }
       candidates.push(
@@ -578,6 +622,18 @@ class PtaClient {
     }
 
     return merged;
+  }
+
+  async getProblemSummariesWithStatus(problemSetId) {
+    const psId = String(problemSetId);
+    const exam = await this.tryGetExam(psId);
+    const examId = exam?.id ? String(exam.id) : null;
+    const summaries = await this.getProblemSummaries(psId, { examId });
+    return {
+      summaries,
+      examId,
+      needsStart: !examId && summaries.length === 0
+    };
   }
 
   async getProblemDetail(problemSetId, problemSetProblemId, examId) {

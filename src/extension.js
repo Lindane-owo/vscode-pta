@@ -1,7 +1,7 @@
 'use strict';
 
 const vscode = require('vscode');
-const { BASE_URL, PtaClient, parseProblemUrl } = require('./api/ptaClient');
+const { BASE_URL, PtaClient, parseProblemUrl, isTerminalSubmission } = require('./api/ptaClient');
 const { AuthManager } = require('./auth/authManager');
 const { parsePtaHeader, createOrOpenSolutionFile, editStarterTemplate } = require('./workspace/codeHelper');
 const { runLocalTests } = require('./runner/localTester');
@@ -94,7 +94,9 @@ function activate(context) {
   let lastSubmissionId = null;
   let lastSubmissionContext = null;
 
-  const submissionWebview = new SubmissionWebview();
+  const submissionWebview = new SubmissionWebview({
+    onRefresh: () => lastSubmission()
+  });
 
   const handleLocalTest = async (problem) => {
     const editor = resolveCodeEditor();
@@ -186,15 +188,22 @@ function activate(context) {
       lastSubmissionId = submissionId;
       lastSubmissionContext = {
         submissionId,
+        problemSetId: target.problemSetId,
         title: target.title,
         compiler,
         status: 'JUDGING'
       };
-      submissionWebview.show({ status: 'JUDGING', compiler }, lastSubmissionContext);
+      submissionWebview.show({ status: 'JUDGING', compiler }, { ...lastSubmissionContext, timedOut: false });
 
-      await client.pollSubmission(submissionId, (latest) => {
-        submissionWebview.show(latest, lastSubmissionContext);
+      const finalResult = await client.pollSubmission(submissionId, (latest) => {
+        submissionWebview.show(latest, { ...lastSubmissionContext, timedOut: false });
       });
+      if (!isTerminalSubmission(finalResult)) {
+        submissionWebview.show(finalResult || { status: 'JUDGING', compiler }, {
+          ...lastSubmissionContext,
+          timedOut: true
+        });
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       vscode.window.showErrorMessage(`PTA 提交失败：${message}`);
@@ -413,8 +422,14 @@ function activate(context) {
       return;
     }
     try {
-      const data = await client.getSubmission(lastSubmissionId);
-      submissionWebview.show(data, lastSubmissionContext || { submissionId: lastSubmissionId });
+      const data = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: '正在刷新 PTA 评测结果...' },
+        () => client.getSubmission(lastSubmissionId)
+      );
+      submissionWebview.show(data, {
+        ...(lastSubmissionContext || { submissionId: lastSubmissionId }),
+        timedOut: false
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       vscode.window.showErrorMessage(`获取评测结果失败：${message}`);

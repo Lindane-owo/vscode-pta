@@ -3,7 +3,7 @@
 const vscode = require('vscode');
 
 function escapeHtml(str) {
-  return String(str || '')
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -93,41 +93,71 @@ function extractTestcases(submission) {
   return [];
 }
 
+const PENDING_STATUSES = new Set(['WAITING', 'JUDGING', 'COMPILING', 'SUBMITTED', 'QUEUED', 'RUNNING']);
+
 class SubmissionWebview {
-  constructor() {
+  constructor(handlers = {}) {
+    this._handlers = handlers || {};
     this._panel = null;
+    this._lastContext = null;
   }
 
   show(submissionData, contextInfo = {}) {
     const submissionId = contextInfo.submissionId || submissionData?.submission?.id || submissionData?.id || '';
     const title = submissionId ? `PTA 评测 #${submissionId}` : 'PTA 评测结果';
+    this._lastContext = { ...contextInfo, submissionId };
 
     if (!this._panel) {
       this._panel = vscode.window.createWebviewPanel(
         'pta.submissionPanel',
         title,
         getViewColumn(),
-        { enableScripts: false, retainContextWhenHidden: true }
+        { enableScripts: true, retainContextWhenHidden: true }
       );
       this._panel.onDidDispose(() => {
         this._panel = null;
+      });
+      this._panel.webview.onDidReceiveMessage(async (msg) => {
+        if (!msg) {
+          return;
+        }
+        if (msg.type === 'refresh' && typeof this._handlers.onRefresh === 'function') {
+          await this._handlers.onRefresh(this._lastContext);
+        } else if (msg.type === 'openExternal') {
+          const ctx = this._lastContext || {};
+          const url =
+            ctx.problemSetId && ctx.submissionId
+              ? `https://pintia.cn/problem-sets/${ctx.problemSetId}/exam/submissions/${ctx.submissionId}`
+              : ctx.submissionId
+                ? `https://pintia.cn/submissions/${ctx.submissionId}`
+                : 'https://pintia.cn';
+          await vscode.env.openExternal(vscode.Uri.parse(url));
+        }
       });
     } else {
       this._panel.title = title;
       this._panel.reveal(getViewColumn(), false);
     }
 
-    this._panel.webview.html = this._buildHtml(submissionData, contextInfo);
+    this._panel.webview.html = this._buildHtml(submissionData, this._lastContext);
   }
 
-  _buildHtml(data, contextInfo) {
+  _buildHtml(data, contextInfo = {}) {
     const sub = data?.submission || data || {};
-    const status = String(sub.status || contextInfo.status || 'SUBMITTED').toUpperCase();
-    const score = sub.score !== undefined ? sub.score : '-';
+    const status = String(
+      sub.status || sub.submissionDetails?.[0]?.status || contextInfo.status || 'SUBMITTED'
+    ).toUpperCase();
+    const score =
+      sub.score !== undefined && sub.score !== null && sub.score !== '' ? sub.score : '-';
     const compiler = sub.compiler || contextInfo.compiler || '-';
     const color = getStatusColor(status);
     const compileError = extractCompileMessage(data);
     const cases = extractTestcases(data);
+    const isPending = PENDING_STATUSES.has(status);
+    const noticeHtml =
+      contextInfo.timedOut && isPending
+        ? '<div class="notice">PTA 评测排队较久，已暂停自动轮询，请点击「刷新结果」获取最新状态。</div>'
+        : '';
 
     const compileHtml = compileError
       ? `<section>
@@ -186,6 +216,37 @@ class SubmissionWebview {
       color: var(--vscode-descriptionForeground);
       font-size: 0.92em;
     }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0;
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--vscode-button-border, transparent);
+      border-radius: 4px;
+      padding: 5px 12px;
+      font-size: 0.88em;
+      background: var(--vscode-button-secondaryBackground);
+      color: var(--vscode-button-secondaryForeground);
+    }
+    button.primary {
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+    }
+    button:hover {
+      opacity: 0.9;
+    }
+    .notice {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border-left: 3px solid #bf8700;
+      background: var(--vscode-textCodeBlock-background);
+      color: var(--vscode-foreground);
+      font-size: 0.9em;
+    }
     pre {
       background: var(--vscode-textCodeBlock-background);
       padding: 10px 12px;
@@ -212,6 +273,11 @@ class SubmissionWebview {
 <body>
   <h1>${escapeHtml(contextInfo.title || '评测结果')}</h1>
   <div><span class="status-badge">${escapeHtml(status)}</span></div>
+  <div class="toolbar">
+    <button class="primary" data-action="refresh">刷新结果</button>
+    <button data-action="openExternal">网页查看</button>
+  </div>
+  ${noticeHtml}
   <div class="meta">
     得分: <strong>${escapeHtml(score)}</strong> &nbsp;|&nbsp;
     编译器: <strong>${escapeHtml(compiler)}</strong> &nbsp;|&nbsp;
@@ -219,6 +285,14 @@ class SubmissionWebview {
   </div>
   ${compileHtml}
   ${tableHtml}
+  <script>
+    const vscode = acquireVsCodeApi();
+    document.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        vscode.postMessage({ type: btn.getAttribute('data-action') });
+      });
+    });
+  </script>
 </body>
 </html>`;
   }

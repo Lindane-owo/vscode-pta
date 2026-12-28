@@ -819,3 +819,41 @@ test('regression: Markdown backslash escapes, indented fences, HTML detection, l
     globalThis.fetch = origFetch;
   }
 });
+
+test('SubmissionWebview renders null score as -, keeps 0, shows timeout notice and action buttons', () => {
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'vscode') {
+      return {
+        workspace: { getConfiguration: () => ({ get: () => 'Beside' }) },
+        ViewColumn: { Beside: -2, Active: -1, One: 1, Two: 2 }
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  let SubmissionWebview;
+  try {
+    delete require.cache[require.resolve('../src/views/submissionWebview')];
+    ({ SubmissionWebview } = require('../src/views/submissionWebview'));
+  } finally {
+    Module._load = origLoad;
+  }
+
+  const view = new SubmissionWebview();
+  const pendingHtml = view._buildHtml(
+    { submission: { id: '999', status: 'JUDGING', score: null, compiler: 'GCC' } },
+    { submissionId: '999', title: 'Test', timedOut: true }
+  );
+  assert.ok(pendingHtml.includes('得分: <strong>-</strong>'));
+  assert.ok(pendingHtml.includes('PTA 评测排队较久'));
+  assert.ok(pendingHtml.includes('data-action="refresh"'));
+  assert.ok(pendingHtml.includes('data-action="openExternal"'));
+
+  const zeroScoreHtml = view._buildHtml(
+    { submission: { id: '999', status: 'WRONG_ANSWER', score: 0, compiler: 'GCC' } },
+    { submissionId: '999', title: 'Test', timedOut: true }
+  );
+  assert.ok(zeroScoreHtml.includes('得分: <strong>0</strong>'));
+  assert.ok(!zeroScoreHtml.includes('PTA 评测排队较久'));
+});

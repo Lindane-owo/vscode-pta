@@ -367,7 +367,10 @@ function extractJudgeProgramFromMarkdown(markdown) {
 
 function isTerminalSubmission(submission) {
   const status = String(
-    submission?.status || submission?.submission?.status || ''
+    submission?.status ||
+      submission?.submission?.status ||
+      submission?.submission?.submissionDetails?.[0]?.status ||
+      ''
   ).toUpperCase();
   if (!status) {
     return false;
@@ -706,7 +709,7 @@ class PtaClient {
     return data;
   }
 
-  async pollSubmission(submissionId, onUpdate, { intervalMs = 1200, maxAttempts = 30 } = {}) {
+  async pollSubmission(submissionId, onUpdate, { intervalMs = 1500, maxAttempts = 40 } = {}) {
     let latest = null;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       latest = await this.getSubmission(submissionId);

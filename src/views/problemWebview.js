@@ -48,6 +48,11 @@ function renderInlineMarkdown(text) {
     /\$\$(?:(?!\$\$).)+\$\$|\$(?!\$)(?:\\.|[^$\\])+\$|\\\((?:(?!\\\)).)+\\\)|\\\[(?:(?!\\\]).)+\\\]/g,
     (match) => stash(match)
   );
+  // Unescape and stash Markdown backslash-escaped HTML entities and punctuation
+  out = out.replace(/\\(&lt;|&gt;|&quot;|&#39;)/g, (_, ent) => stash(ent));
+  out = out.replace(/\\([\\`*_{}[\]()#+\-.!~|])/g, (_, ch) => stash(ch));
+  // Allow inline <br> / <br/> tags inside Markdown paragraphs
+  out = out.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
   // Images
   out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<img src="$2" alt="$1" style="max-width:100%;">');
   // Links
@@ -189,7 +194,7 @@ function renderMarkdown(markdown) {
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    const fence = line.match(/^```(.*)$/);
+    const fence = line.match(/^\s*```(.*)$/);
     if (fence) {
       if (!inCode) {
         closeList();

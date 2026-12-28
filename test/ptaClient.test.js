@@ -27,7 +27,7 @@ const {
   resolveTargetDirectory,
   resolveSolutionFilePath
 } = require('../src/workspace/codeHelper');
-const { normalizeOutput, spliceJudgeProgram } = require('../src/runner/localTester');
+const { normalizeOutput, spliceJudgeProgram, resolveCppCompiler } = require('../src/runner/localTester');
 const { extractPtaCookieFromCdpCookies } = require('../src/auth/browserLogin');
 const {
   normalizeVersion,
@@ -732,6 +732,89 @@ test('PtaClient tryGetExam, startExam, and getProblemSummariesWithStatus handle 
     assert.equal(after.needsStart, false);
     assert.equal(after.summaries.length, 1);
     assert.equal(after.summaries[0].label, '6-1');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('regression: Markdown backslash escapes, indented fences, HTML detection, localTester, and API timeout', async () => {
+  // 1. isHtmlContent should not treat Markdown containing <br> / <img> / <span> as legacy HTML
+  assert.equal(isHtmlContent('### 标题\n第一行<br>第二行\n<img src="https://example.com/a.png">'), false);
+  assert.equal(isHtmlContent('```c\nint x = 1;\n```\n<span>note</span>'), false);
+  assert.equal(isHtmlContent('<p>旧版题目</p><pre><code>1 2</code></pre>'), true);
+
+  // 2. renderMarkdown unescapes \* and handles indented fenced code blocks while keeping inline code literal
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'vscode') {
+      return {
+        workspace: { getConfiguration: () => ({ get: () => 'Beside' }) },
+        ViewColumn: { Beside: -2, Active: -1, One: 1, Two: 2 }
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  let renderMarkdown;
+  try {
+    delete require.cache[require.resolve('../src/views/problemWebview')];
+    ({ renderMarkdown } = require('../src/views/problemWebview'));
+  } finally {
+    Module._load = origLoad;
+  }
+
+  assert.equal(renderMarkdown('int \\* create(int n)'), '<p>int * create(int n)</p>');
+  assert.equal(renderMarkdown('a \\* b \\* c'), '<p>a * b * c</p>');
+  assert.equal(renderMarkdown('`int \\* create(int n)`'), '<p><code>int \\* create(int n)</code></p>');
+  assert.equal(renderMarkdown('第一行<br/>第二行'), '<p>第一行<br>第二行</p>');
+
+  const indentedCode = renderMarkdown('   ```c\nint x = 1;\n   ```');
+  assert.ok(indentedCode.includes('<pre><code class="language-c">'));
+  assert.ok(!indentedCode.includes('```'));
+
+  // 3. extractFunctionSkeleton handles escaped \* in prose
+  const proseProto = '### 函数接口定义：\nint \\* create(int n);\n### 裁判测试程序样例：\n';
+  assert.equal(extractFunctionSkeleton(proseProto, ''), 'int * create(int n)\n{\n    \n}');
+
+  // 4. spliceJudgeProgram does not expand $& / $' in userCode
+  const judge = '#include <stdio.h>\n/* 请在这里填写答案 */\nint main(){return 0;}';
+  const spliced = spliceJudgeProgram('void f(){ printf("$& $\'"); }', judge);
+  assert.ok(spliced.includes('printf("$& $\'")'));
+  assert.ok(!spliced.includes('请在这里填写答案'));
+
+  // 5. resolveCppCompiler swaps only executable basename bidirectionally
+  const path = require('path');
+  const makeVscode = (cfgPath) => ({
+    workspace: {
+      getConfiguration: (section) => ({
+        get: (key) => (section === 'pta' && key === 'cppCompilerPath' ? cfgPath : '')
+      })
+    }
+  });
+  assert.equal(
+    resolveCppCompiler(makeVscode('C:\\my_g++_dir\\bin\\g++.exe'), 'a.c'),
+    path.join('C:\\my_g++_dir\\bin', 'gcc.exe')
+  );
+  assert.equal(
+    resolveCppCompiler(makeVscode('C:\\my_gcc_dir\\bin\\gcc.exe'), 'a.cpp'),
+    path.join('C:\\my_gcc_dir\\bin', 'g++.exe')
+  );
+
+  // 6. PtaClient.requestJson aborts cleanly on timeout
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (_url, options = {}) =>
+    new Promise((_resolve, reject) => {
+      if (options.signal) {
+        options.signal.addEventListener('abort', () => {
+          const e = new Error('aborted');
+          e.name = 'AbortError';
+          reject(e);
+        });
+      }
+    });
+  try {
+    const client = new PtaClient(async () => '');
+    await assert.rejects(() => client.requestJson('/api/users/profile', { timeoutMs: 30 }), /超时/);
   } finally {
     globalThis.fetch = origFetch;
   }

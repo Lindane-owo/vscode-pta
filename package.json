@@ -4,7 +4,7 @@
   "description": "Lightweight VS Code extension for Pintia (PTA / 拼题A): browse problem sets, preview problems beside your code, test samples locally, and submit code.",
   "icon": "media/icon.png",
   "publisher": "lindane-owo",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",

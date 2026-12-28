@@ -139,7 +139,14 @@ function decodeHtmlEntities(str) {
 }
 
 function isHtmlContent(text) {
-  return /<(?:p|div|pre|table|br|h[1-6]|ul|ol|span|img)\b[^>]*>/i.test(String(text || ''));
+  const s = String(text || '');
+  if (!s) {
+    return false;
+  }
+  if (/(?:^|\n)\s*```/.test(s) || /(?:^|\n)#{1,6}\s+/.test(s)) {
+    return false;
+  }
+  return /<(?:p|div|pre|table|h[1-6]|ul|ol)\b[^>]*>/i.test(s);
 }
 
 function htmlToPseudoMarkdown(html) {
@@ -318,7 +325,7 @@ function extractFunctionSkeleton(markdownOrHtml, judgeProgram) {
         section = section.slice(0, nextMdHeading.index);
       }
       const codeMatch = section.match(/```[^\n]*\r?\n([\s\S]*?)```/);
-      const candidate = codeMatch ? codeMatch[1] : section;
+      const candidate = codeMatch ? codeMatch[1] : section.replace(/\\([*_])/g, '$1');
       const skeleton = extractPrototypesFromCode(candidate);
       if (skeleton) {
         return skeleton;
@@ -449,16 +456,26 @@ class PtaClient {
       headers.Cookie = cookie;
     }
 
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 20000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
     let response;
     try {
       response = await fetch(url, {
         method: options.method || 'GET',
         headers,
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: controller.signal
       });
     } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error('网络请求超时，请检查网络连接或代理设置。');
+      }
       const message = err instanceof Error ? err.message : String(err);
       throw new Error(`网络请求失败: ${message}`);
+    } finally {
+      clearTimeout(timer);
     }
 
     const rawText = await response.text();

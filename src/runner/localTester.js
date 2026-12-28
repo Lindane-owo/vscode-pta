@@ -5,18 +5,33 @@ const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 
+function swapCompilerExecutable(compilerPath, isC) {
+  const hasSep = compilerPath.includes('/') || compilerPath.includes('\\');
+  const base = path.basename(compilerPath);
+  let swapped = base;
+  if (isC && /g\+\+/i.test(base)) {
+    swapped = base.replace(/g\+\+/i, 'gcc');
+  } else if (!isC && /gcc/i.test(base)) {
+    swapped = base.replace(/gcc/i, 'g++');
+  }
+  if (!hasSep) {
+    return swapped;
+  }
+  return path.join(path.dirname(compilerPath), swapped);
+}
+
 function resolveCppCompiler(vscode, filePath) {
   const isC = path.extname(filePath).toLowerCase() === '.c';
   const ptaCfg = vscode.workspace.getConfiguration('pta');
   const customPath = String(ptaCfg.get('cppCompilerPath') || '').trim();
   if (customPath) {
-    return isC && /g\+\+/i.test(customPath) ? customPath.replace(/g\+\+/i, 'gcc') : customPath;
+    return swapCompilerExecutable(customPath, isC);
   }
 
   const cppCfg = vscode.workspace.getConfiguration('C_Cpp');
   const cppDefault = String(cppCfg.get('default.compilerPath') || '').trim();
   if (cppDefault) {
-    return isC && /g\+\+/i.test(cppDefault) ? cppDefault.replace(/g\+\+/i, 'gcc') : cppDefault;
+    return swapCompilerExecutable(cppDefault, isC);
   }
 
   return isC ? 'gcc' : 'g++';
@@ -128,7 +143,7 @@ function spliceJudgeProgram(userCode, judgeProgram) {
   if (!placeholderRegex.test(judge)) {
     return null;
   }
-  return judge.replace(placeholderRegex, String(userCode || ''));
+  return judge.replace(placeholderRegex, () => String(userCode || ''));
 }
 
 async function runLocalTests({

@@ -35,8 +35,19 @@ function getViewColumn() {
 
 function renderInlineMarkdown(text) {
   let out = escapeHtml(text);
-  // Inline code
-  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+  const tokens = [];
+  const stash = (value) => {
+    const key = `\x00PTA_TOK_${tokens.length}\x00`;
+    tokens.push(value);
+    return key;
+  };
+  // Protect inline code
+  out = out.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+  // Protect math spans so * / ** inside formulas aren't parsed as emphasis
+  out = out.replace(
+    /\$\$(?:(?!\$\$).)+\$\$|\$(?!\$)(?:\\.|[^$\\])+\$|\\\((?:(?!\\\)).)+\\\)|\\\[(?:(?!\\\]).)+\\\]/g,
+    (match) => stash(match)
+  );
   // Images
   out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<img src="$2" alt="$1" style="max-width:100%;">');
   // Links
@@ -44,6 +55,8 @@ function renderInlineMarkdown(text) {
   // Bold & italic
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  // Restore stashed inline code and math spans
+  out = out.replace(/\x00PTA_TOK_(\d+)\x00/g, (_, idx) => tokens[Number(idx)]);
   return out;
 }
 
@@ -247,8 +260,8 @@ function renderMarkdown(markdown) {
       continue;
     }
 
-    // Standalone display formula line (only $$...$$ on the whole line)
-    const displayMath = line.trim().match(/^\$\$([\s\S]+?)\$\$$/);
+    // Standalone display formula line (only a single $$...$$ on the whole line)
+    const displayMath = line.trim().match(/^\$\$((?:(?!\$\$).)+)\$\$$/);
     if (displayMath) {
       closeList();
       html.push(`<div class="math-display">\\[${escapeHtml(displayMath[1].trim())}\\]</div>`);
@@ -457,7 +470,7 @@ class ProblemWebview {
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" onerror="this.remove()">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" onerror="this.remove()"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
-    onload="try{renderMathInElement(document.body,{delimiters:[{left:'\\[',right:'\\]',display:true},{left:'$$',right:'$$',display:false},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false}],throwOnError:false});}catch(e){}"></script>
+    onload="try{renderMathInElement(document.body,{delimiters:[{left:'\\\\[',right:'\\\\]',display:true},{left:'$$',right:'$$',display:false},{left:'$',right:'$',display:false},{left:'\\\\(',right:'\\\\)',display:false}],throwOnError:false});}catch(e){}"></script>
   <style>
     body {
       font-family: var(--vscode-font-family);

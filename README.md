@@ -18,10 +18,10 @@
 ### 1. 安装插件
 
 **方式一：从 GitHub Releases 下载安装包（推荐）**
-1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.2.vsix`。
+1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.3.vsix`。
 2. 在终端运行：
    ```bash
-   code --install-extension vscode-pta-0.1.2.vsix
+   code --install-extension vscode-pta-0.1.3.vsix
    ```
    或在扩展面板（`Ctrl+Shift+X`）右上角菜单选择 **从 VSIX 安装...**。
 
@@ -30,7 +30,7 @@
 git clone https://github.com/Lindane-owo/vscode-pta.git
 cd vscode-pta
 npm run package
-code --install-extension vscode-pta-0.1.2.vsix
+code --install-extension vscode-pta-0.1.3.vsix
 ```
 
 ### 2. 登录（点击直接拉起浏览器）

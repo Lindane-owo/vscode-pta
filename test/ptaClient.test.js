@@ -332,9 +332,10 @@ test('renderMarkdown keeps inline $$...$$ in <p> and centers standalone display 
   };
   let renderMarkdown;
   let highlightCode;
+  let ProblemWebview;
   try {
     delete require.cache[require.resolve('../src/views/problemWebview')];
-    ({ renderMarkdown, highlightCode } = require('../src/views/problemWebview'));
+    ({ renderMarkdown, highlightCode, ProblemWebview } = require('../src/views/problemWebview'));
   } finally {
     Module._load = origLoad;
   }
@@ -343,8 +344,32 @@ test('renderMarkdown keeps inline $$...$$ in <p> and centers standalone display 
   assert.ok(inlineHtml.includes('<p>只有一行，为一个长度不超过 $$10^4$$ 的字符串 S。</p>'));
   assert.ok(!inlineHtml.includes('math-display'));
 
+  const multiInlineHtml = renderMarkdown('$$a$$ 和 $$b$$');
+  assert.equal(multiInlineHtml, '<p>$$a$$ 和 $$b$$</p>');
+  assert.ok(!multiInlineHtml.includes('math-display'));
+
+  const starMathHtml = renderMarkdown('计算 $a * b + c * d$ 和 **加粗**');
+  assert.equal(starMathHtml, '<p>计算 $a * b + c * d$ 和 <strong>加粗</strong></p>');
+
   const displayHtml = renderMarkdown('$$a + b = c$$');
   assert.equal(displayHtml, '<div class="math-display">\\[a + b = c\\]</div>');
+
+  const webviewHtml = new ProblemWebview()._buildHtml({
+    label: '7-1',
+    title: 'Test',
+    problemType: 'PROGRAMMING',
+    score: 100,
+    timeLimit: 400,
+    memoryLimit: 64,
+    codeSizeLimit: 16,
+    content: '($1 \\le n \\le 200000$)',
+    isHtml: false,
+    samples: [],
+    judgeProgram: '',
+    judgeProgramFromApi: false
+  });
+  assert.ok(webviewHtml.includes("left:'\\\\[',right:'\\\\]',display:true"));
+  assert.ok(webviewHtml.includes("left:'\\\\(',right:'\\\\)',display:false"));
 
   const cHtml = highlightCode('#include <stdio.h>\n#define MAXLEN 10005\nvoid getPath(char s[]);\n/* 请在这里填写答案 */', 'c');
   assert.ok(cHtml.includes('class="tok-pre">#include</span>'));

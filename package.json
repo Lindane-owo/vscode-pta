@@ -4,7 +4,7 @@
   "description": "Lightweight VS Code extension for Pintia (PTA / 拼题A): browse problem sets, preview problems beside your code, test samples locally, and submit code.",
   "icon": "media/icon.png",
   "publisher": "lindane-owo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -87,6 +87,11 @@
       {
         "command": "pta.openInBrowser",
         "title": "PTA: 在内置浏览器中打开 PTA",
+        "category": "PTA"
+      },
+      {
+        "command": "pta.checkUpdate",
+        "title": "PTA: 检查更新",
         "category": "PTA"
       },
       {
@@ -176,6 +181,11 @@
           ],
           "default": "Beside",
           "description": "PTA 题面与评测结果 Webview 的打开位置。"
+        },
+        "pta.checkUpdates": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否在每次启动 VS Code 时自动静默检查 GitHub 新版本。"
         }
       }
     }

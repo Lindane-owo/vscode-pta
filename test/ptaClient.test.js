@@ -19,6 +19,13 @@ const {
 const { parsePtaHeader, buildStarterCode, resolveTargetDirectory } = require('../src/workspace/codeHelper');
 const { normalizeOutput, spliceJudgeProgram } = require('../src/runner/localTester');
 const { extractPtaCookieFromCdpCookies } = require('../src/auth/browserLogin');
+const {
+  normalizeVersion,
+  compareVersions,
+  parseReleasePayload,
+  isValidZipBuffer,
+  downloadVsixToTemp
+} = require('../src/updater/updateChecker');
 
 test('normalizeCookie wraps bare session value and preserves header format', () => {
   assert.equal(normalizeCookie('abc123'), 'PTASession=abc123');
@@ -367,5 +374,89 @@ test('extractPtaCookieFromCdpCookies extracts PTASession and optional JSESSIONID
       { name: 'PTASession', value: 'wrong', domain: 'notpintia.cn' }
     ]),
     'PTASession=sess123; JSESSIONID=jsid456'
+  );
+});
+
+test('updateChecker normalizeVersion and compareVersions handle semver ordering', () => {
+  assert.equal(normalizeVersion('v0.1.2'), '0.1.2');
+  assert.equal(normalizeVersion(' V1.0.0 '), '1.0.0');
+  assert.equal(compareVersions('0.1.2', '0.1.1'), 1);
+  assert.equal(compareVersions('v0.1.1', '0.1.1'), 0);
+  assert.equal(compareVersions('0.2.0', '0.1.9'), 1);
+  assert.equal(compareVersions('0.1.2-beta', '0.1.2'), -1);
+  assert.equal(compareVersions('1.0.0', '0.9.9'), 1);
+  assert.equal(compareVersions('0.1.1', '0.1.2'), -1);
+});
+
+test('updateChecker parseReleasePayload extracts .vsix asset and ignores invalid payloads', () => {
+  const parsed = parseReleasePayload({
+    tag_name: 'v0.1.2',
+    html_url: 'https://github.com/Lindane-owo/vscode-pta/releases/tag/v0.1.2',
+    body: 'Release notes',
+    assets: [
+      { name: 'notes.txt', browser_download_url: 'https://example.com/notes.txt' },
+      { name: 'vscode-pta-0.1.2.vsix', browser_download_url: 'https://github.com/Lindane-owo/vscode-pta/releases/download/v0.1.2/vscode-pta-0.1.2.vsix' }
+    ]
+  });
+  assert.equal(parsed.tagName, 'v0.1.2');
+  assert.equal(parsed.version, '0.1.2');
+  assert.equal(parsed.assetName, 'vscode-pta-0.1.2.vsix');
+  assert.ok(parsed.downloadUrl.endsWith('vscode-pta-0.1.2.vsix'));
+
+  const noVsix = parseReleasePayload({ tag_name: 'v0.2.0', assets: [] });
+  assert.equal(noVsix.version, '0.2.0');
+  assert.equal(noVsix.downloadUrl, '');
+
+  assert.equal(parseReleasePayload(null), null);
+  assert.equal(parseReleasePayload({}), null);
+});
+
+test('updateChecker isValidZipBuffer and downloadVsixToTemp validate ZIP header and HTTP status', async () => {
+  const fs = require('fs');
+  const zipBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+  assert.equal(isValidZipBuffer(zipBytes), true);
+  assert.equal(isValidZipBuffer(Buffer.from('<html>error</html>')), false);
+  assert.equal(isValidZipBuffer(Buffer.from([0x50, 0x4b])), false);
+
+  // Valid ZIP download writes temp file
+  const tmpPath = await downloadVsixToTemp(
+    'https://github.com/example/vscode-pta-0.1.2.vsix',
+    'vscode-pta-0.1.2.vsix',
+    {
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => zipBytes.buffer.slice(zipBytes.byteOffset, zipBytes.byteOffset + zipBytes.byteLength)
+      })
+    }
+  );
+  try {
+    assert.ok(fs.existsSync(tmpPath));
+    assert.deepEqual(fs.readFileSync(tmpPath), zipBytes);
+  } finally {
+    fs.unlinkSync(tmpPath);
+  }
+
+  // Non-ZIP body rejects before writing file
+  const htmlBytes = Buffer.from('<html>not a zip</html>');
+  await assert.rejects(
+    () =>
+      downloadVsixToTemp('https://github.com/example/bad.vsix', 'bad.vsix', {
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          arrayBuffer: async () => htmlBytes.buffer.slice(htmlBytes.byteOffset, htmlBytes.byteOffset + htmlBytes.byteLength)
+        })
+      }),
+    /ZIP/
+  );
+
+  // HTTP 500 rejects
+  await assert.rejects(
+    () =>
+      downloadVsixToTemp('https://github.com/example/err.vsix', 'err.vsix', {
+        fetchImpl: async () => ({ ok: false, status: 500 })
+      }),
+    /HTTP 500/
   );
 });

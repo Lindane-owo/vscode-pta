@@ -8,6 +8,7 @@ const { runLocalTests } = require('./runner/localTester');
 const { ProblemSetsTreeProvider, HistoryTreeProvider } = require('./views/ptaTreeProvider');
 const { ProblemWebview } = require('./views/problemWebview');
 const { SubmissionWebview } = require('./views/submissionWebview');
+const { checkForUpdates, scheduleStartupUpdateCheck } = require('./updater/updateChecker');
 
 const COMPILER_OPTIONS = [
   { label: 'GCC (C)', description: '默认推荐，适合 C 语言课程作业', value: 'GCC' },
@@ -371,6 +372,7 @@ function activate(context) {
       { label: '$(history) 查看最近一次评测', detail: '重新打开最近提交的评测结果面板', cmd: 'pta.lastSubmission' },
       { label: `$(settings-gear) 切换默认编译器（当前: ${currentCompiler}）`, detail: '一键切换 C / C++ / Clang++ / Python 3 / Java', cmd: 'pta.selectCompiler' },
       { label: '$(globe) 内置浏览器打开 PTA', detail: '在 VS Code 内置浏览器打开 https://pintia.cn', cmd: 'pta.openInBrowser' },
+      { label: '$(cloud-download) 检查插件更新', detail: '检查 GitHub 最新 Release 并支持一键覆盖更新', cmd: 'pta.checkUpdate' },
       authManager.isLoggedIn
         ? { label: '$(sign-out) 退出 PTA 登录', detail: '清除本地保存的 PTASession Cookie', cmd: 'pta.signout' }
         : { label: '$(sign-in) 登录 PTA 账号', detail: '拉起浏览器登录，完成后自动保存登录态', cmd: 'pta.signin' }
@@ -397,11 +399,13 @@ function activate(context) {
     vscode.commands.registerCommand('pta.lastSubmission', lastSubmission),
     vscode.commands.registerCommand('pta.selectCompiler', selectCompiler),
     vscode.commands.registerCommand('pta.openInBrowser', openInBrowser),
+    vscode.commands.registerCommand('pta.checkUpdate', () => checkForUpdates(context, vscode, { silent: false })),
     vscode.commands.registerCommand('pta.refreshProblemSets', () => problemSetsProvider.refresh()),
     vscode.commands.registerCommand('pta.clearHistory', () => historyProvider.clear())
   );
 
   authManager.initialize();
+  scheduleStartupUpdateCheck(context, vscode);
 }
 
 function deactivate() {}

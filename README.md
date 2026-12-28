@@ -11,16 +11,17 @@
 - **自动生成代码文件与一键提交**：自动在文件顶部写入 `@pta` 元信息注释；一键提交并轮询实时判题结果、编译错误日志与测试点明细。
 - **本地样例测试（支持 C / C++ / Python）**：自动提取题面样例，调用本地编译器（C/C++ 优先读取 `pta.cppCompilerPath` / `C_Cpp.default.compilerPath`）或 Python 解释器逐样例比对输出。
 - **内置浏览器兜底**：遇到客观题或网页端操作时，可一键在 VS Code 内置浏览器打开 PTA。
+- **自动检查与一键更新**：每次启动 VS Code 静默检测 GitHub 最新 Release，支持弹窗一键下载校验 `.vsix` 并覆盖安装；也可在快捷菜单手动触发「检查插件更新」。
 
 ## 快速上手
 
 ### 1. 安装插件
 
 **方式一：从 GitHub Releases 下载安装包（推荐）**
-1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.1.vsix`。
+1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.2.vsix`。
 2. 在终端运行：
    ```bash
-   code --install-extension vscode-pta-0.1.1.vsix
+   code --install-extension vscode-pta-0.1.2.vsix
    ```
    或在扩展面板（`Ctrl+Shift+X`）右上角菜单选择 **从 VSIX 安装...**。
 
@@ -29,7 +30,7 @@
 git clone https://github.com/Lindane-owo/vscode-pta.git
 cd vscode-pta
 npm run package
-code --install-extension vscode-pta-0.1.1.vsix
+code --install-extension vscode-pta-0.1.2.vsix
 ```
 
 ### 2. 登录（点击直接拉起浏览器）
@@ -58,6 +59,7 @@ code --install-extension vscode-pta-0.1.1.vsix
 | `PTA: 本地测试样例` | 在本地编译/运行当前题目样例（支持 C / C++ / Python） |
 | `PTA: 查看最近一次评测` | 重新打开最近一次评测结果面板 |
 | `PTA: 在内置浏览器中打开 PTA` | 在 VS Code 内置浏览器中打开 `https://pintia.cn` |
+| `PTA: 检查更新` | 手动检查 GitHub 最新 Release 并支持一键覆盖更新 |
 
 ## 配置项
 
@@ -65,6 +67,7 @@ code --install-extension vscode-pta-0.1.1.vsix
 - `pta.workspaceFolder`：保存题解代码的目录（留空则自动保存在当前工作区的 `PTA` 文件夹内，不存在时自动创建；无工作区时保存至 `~/PTA`）。
 - `pta.cppCompilerPath`：本地测试样例的 C/C++ 编译器路径（留空则自动继承 `C_Cpp.default.compilerPath` 或系统 PATH 中的 `gcc`/`g++`）。
 - `pta.webviewViewColumn`：题面与评测面板的打开位置（默认 `Beside`）。
+- `pta.checkUpdates`：是否在每次启动 VS Code 时自动静默检查 GitHub 新版本（默认 `true`）。
 
 ## 开发与打包
 

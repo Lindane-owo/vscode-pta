@@ -17,10 +17,10 @@
 ### 1. 安装插件
 
 **方式一：从 GitHub Releases 下载安装包（推荐）**
-1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.0.vsix`。
+1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.1.vsix`。
 2. 在终端运行：
    ```bash
-   code --install-extension vscode-pta-0.1.0.vsix
+   code --install-extension vscode-pta-0.1.1.vsix
    ```
    或在扩展面板（`Ctrl+Shift+X`）右上角菜单选择 **从 VSIX 安装...**。
 
@@ -29,7 +29,7 @@
 git clone https://github.com/Lindane-owo/vscode-pta.git
 cd vscode-pta
 npm run package
-code --install-extension vscode-pta-0.1.0.vsix
+code --install-extension vscode-pta-0.1.1.vsix
 ```
 
 ### 2. 登录（点击直接拉起浏览器）
@@ -62,7 +62,7 @@ code --install-extension vscode-pta-0.1.0.vsix
 ## 配置项
 
 - `pta.defaultCompiler`：默认提交编译器（`GCC`、`GXX`、`CLANGXX`、`PYTHON3`、`JAVAC`，默认 `GCC`）。
-- `pta.workspaceFolder`：保存题解代码的目录（留空则使用当前工作区或 `~/pta-solutions`）。
+- `pta.workspaceFolder`：保存题解代码的目录（留空则自动保存在当前工作区的 `PTA` 文件夹内，不存在时自动创建；无工作区时保存至 `~/PTA`）。
 - `pta.cppCompilerPath`：本地测试样例的 C/C++ 编译器路径（留空则自动继承 `C_Cpp.default.compilerPath` 或系统 PATH 中的 `gcc`/`g++`）。
 - `pta.webviewViewColumn`：题面与评测面板的打开位置（默认 `Beside`）。
 

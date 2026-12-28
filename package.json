@@ -4,7 +4,7 @@
   "description": "Lightweight VS Code extension for Pintia (PTA / 拼题A): browse problem sets, preview problems beside your code, test samples locally, and submit code.",
   "icon": "media/icon.png",
   "publisher": "lindane-owo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -159,7 +159,7 @@
         "pta.workspaceFolder": {
           "type": "string",
           "default": "",
-          "description": "保存 PTA 题解代码的目录。留空则默认使用当前打开的工作区文件夹或 ~/pta-solutions。"
+          "description": "保存 PTA 题解代码的目录。留空则自动保存在当前工作区的 PTA 文件夹内（不存在时自动创建），无工作区时保存至 ~/PTA。"
         },
         "pta.cppCompilerPath": {
           "type": "string",

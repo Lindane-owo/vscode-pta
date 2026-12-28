@@ -9,11 +9,14 @@ const {
   buildSubmissionPayload,
   extractSamples,
   extractJudgeProgramFromMarkdown,
+  extractFunctionSkeleton,
   isTerminalSubmission,
   extractUserFromProfile,
-  extractProblemListFromResponse
+  extractProblemListFromResponse,
+  isHtmlContent,
+  selectProblemBody
 } = require('../src/api/ptaClient');
-const { parsePtaHeader, buildStarterCode } = require('../src/workspace/codeHelper');
+const { parsePtaHeader, buildStarterCode, resolveTargetDirectory } = require('../src/workspace/codeHelper');
 const { normalizeOutput, spliceJudgeProgram } = require('../src/runner/localTester');
 const { extractPtaCookieFromCdpCookies } = require('../src/auth/browserLogin');
 
@@ -117,6 +120,76 @@ test('extractSamples extracts PTA template samples with prose before fenced code
   assert.deepEqual(extractSamples(md), [{ input: '21 2', output: '1' }]);
 });
 
+test('selectProblemBody prefers legacy description over PTA default placeholder template', () => {
+  const legacyDesc = '<p>杨辉三角是二项式系数...</p><pre>1\n1 1</pre>';
+  const placeholderContent = '这是一个函数题模板，这里写题目要求。\n在这里描述函数接口。';
+  assert.equal(selectProblemBody({ description: legacyDesc, content: placeholderContent }), legacyDesc);
+  assert.equal(isHtmlContent(legacyDesc), true);
+
+  const realMd = '### 题目描述\n求 A + B。';
+  assert.equal(selectProblemBody({ description: '', content: realMd }), realMd);
+  assert.equal(isHtmlContent(realMd), false);
+});
+
+test('extractSamples and extractJudgeProgramFromMarkdown support legacy HTML <pre> blocks', () => {
+  const html = `
+    <p>输入样例：</p>
+    <pre><code>5</code></pre>
+    <p>输出样例：</p>
+    <pre><code>1 1</code></pre>
+    <p>裁判测试程序样例：</p>
+    <pre><code>#include &lt;stdio.h&gt;
+/* 请在这里填写答案 */
+int main() { return 0; }</code></pre>
+  `;
+  assert.deepEqual(extractSamples(html), [{ input: '5', output: '1 1' }]);
+  const judge = extractJudgeProgramFromMarkdown(html);
+  assert.ok(judge.includes('#include <stdio.h>'));
+  assert.ok(judge.includes('请在这里填写答案'));
+});
+
+test('extractFunctionSkeleton extracts single/multiple prototypes and falls back to judgeProgram', () => {
+  const singleMd = `
+### 函数接口定义：
+\`\`\`c
+函数原型如下：
+int getDigit(long long n);
+\`\`\`
+`;
+  assert.equal(extractFunctionSkeleton(singleMd, ''), 'int getDigit(long long n)\n{\n    \n}');
+
+  const multiMd = `
+### 函数接口定义：
+\`\`\`c
+int is_opposite(char a, char b);
+void simplify_path(char *s);
+\`\`\`
+`;
+  const multi = extractFunctionSkeleton(multiMd, '');
+  assert.ok(multi.includes('int is_opposite(char a, char b)\n{\n    \n}'));
+  assert.ok(multi.includes('void simplify_path(char *s)\n{\n    \n}'));
+
+  const judgeOnly = `
+#include <stdio.h>
+int triangle(int m , int n);
+int main() { return 0; }
+`;
+  const fromJudge = extractFunctionSkeleton('没有函数接口定义标题', judgeOnly);
+  assert.equal(fromJudge, 'int triangle(int m , int n)\n{\n    \n}');
+
+  const starter = buildStarterCode({
+    problemSetId: '1',
+    problemSetProblemId: '2',
+    problemId: '3',
+    problemType: 'CODE_COMPLETION',
+    label: '6-1',
+    title: '杨辉三角递归实现',
+    compiler: 'GCC',
+    skeleton: fromJudge
+  });
+  assert.ok(starter.includes('int triangle(int m , int n)\n{\n    \n}'));
+});
+
 test('extractJudgeProgramFromMarkdown extracts judge program code block', () => {
   const md = `
 ### 裁判测试程序样例：
@@ -210,6 +283,72 @@ test('spliceJudgeProgram embeds user code into judge placeholder and handles mis
   const sanitized = spliceJudgeProgram('int getDigit(long long n){return 1;}', proseJudge);
   assert.ok(sanitized.startsWith('// 函数被调用 的例子如下：\n#include <stdio.h>'));
   assert.ok(sanitized.includes('int getDigit(long long n){return 1;}'));
+});
+
+test('resolveTargetDirectory reuses existing PTA folder or defaults to <workspace>/PTA', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  assert.equal(resolveTargetDirectory('/custom/dir', '/ws'), '/custom/dir');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vscode-pta-dir-'));
+  try {
+    // Workspace without PTA subfolder -> returns <ws>/PTA
+    assert.equal(resolveTargetDirectory('', tmpRoot), path.join(tmpRoot, 'PTA'));
+
+    // Workspace with existing lowercase 'pta' subfolder -> reuses it
+    const lowerPta = path.join(tmpRoot, 'pta');
+    fs.mkdirSync(lowerPta);
+    assert.equal(resolveTargetDirectory('', tmpRoot), lowerPta);
+
+    // Workspace itself named PTA -> returns workspace directly (no PTA/PTA)
+    const upperPta = path.join(tmpRoot, 'sub', 'PTA');
+    fs.mkdirSync(upperPta, { recursive: true });
+    assert.equal(resolveTargetDirectory('', upperPta), upperPta);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('renderMarkdown keeps inline $$...$$ in <p> and centers standalone display math', () => {
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'vscode') {
+      return {
+        workspace: { getConfiguration: () => ({ get: () => 'Beside' }) },
+        ViewColumn: { Beside: -2, Active: -1, One: 1, Two: 2 }
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  let renderMarkdown;
+  let highlightCode;
+  try {
+    delete require.cache[require.resolve('../src/views/problemWebview')];
+    ({ renderMarkdown, highlightCode } = require('../src/views/problemWebview'));
+  } finally {
+    Module._load = origLoad;
+  }
+
+  const inlineHtml = renderMarkdown('只有一行，为一个长度不超过 $$10^4$$ 的字符串 S。');
+  assert.ok(inlineHtml.includes('<p>只有一行，为一个长度不超过 $$10^4$$ 的字符串 S。</p>'));
+  assert.ok(!inlineHtml.includes('math-display'));
+
+  const displayHtml = renderMarkdown('$$a + b = c$$');
+  assert.equal(displayHtml, '<div class="math-display">\\[a + b = c\\]</div>');
+
+  const cHtml = highlightCode('#include <stdio.h>\n#define MAXLEN 10005\nvoid getPath(char s[]);\n/* 请在这里填写答案 */', 'c');
+  assert.ok(cHtml.includes('class="tok-pre">#include</span>'));
+  assert.ok(cHtml.includes('class="tok-str">&lt;stdio.h&gt;</span>'));
+  assert.ok(cHtml.includes('class="tok-macro">MAXLEN</span>'));
+  assert.ok(cHtml.includes('class="tok-num">10005</span>'));
+  assert.ok(cHtml.includes('class="tok-type">void</span>'));
+  assert.ok(cHtml.includes('class="tok-fn">getPath</span>'));
+  assert.ok(cHtml.includes('class="tok-com">/* 请在这里填写答案 */</span>'));
+
+  assert.equal(highlightCode('21 2', 'in'), '21 2');
 });
 
 test('extractPtaCookieFromCdpCookies extracts PTASession and optional JSESSIONID only from pintia.cn', () => {

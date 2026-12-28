@@ -86,11 +86,38 @@ function buildStarterCode({
   return `${top}\n\n#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    \n    return 0;\n}\n`;
 }
 
+function resolveTargetDirectory(configuredDir, activeFolder) {
+  const custom = String(configuredDir || '').trim();
+  if (custom) {
+    return custom;
+  }
+
+  if (activeFolder) {
+    if (path.basename(activeFolder).toLowerCase() === 'pta') {
+      return activeFolder;
+    }
+    try {
+      const entries = fs.readdirSync(activeFolder, { withFileTypes: true });
+      const existing = entries.find(
+        (entry) => entry.isDirectory() && entry.name.toLowerCase() === 'pta'
+      );
+      if (existing) {
+        return path.join(activeFolder, existing.name);
+      }
+    } catch {
+      // Ignore read errors and fall back to default PTA subfolder
+    }
+    return path.join(activeFolder, 'PTA');
+  }
+
+  return path.join(os.homedir(), 'PTA');
+}
+
 async function createOrOpenSolutionFile(problemMeta, compiler, vscode) {
   const cfg = vscode.workspace.getConfiguration('pta');
   const configuredDir = String(cfg.get('workspaceFolder') || '').trim();
   const activeFolder = vscode.workspace.workspaceFolders?.[0]?.uri?.fsPath;
-  const targetDir = configuredDir || activeFolder || path.join(os.homedir(), 'pta-solutions');
+  const targetDir = resolveTargetDirectory(configuredDir, activeFolder);
 
   fs.mkdirSync(targetDir, { recursive: true });
 
@@ -114,5 +141,6 @@ module.exports = {
   getExtensionForCompiler,
   parsePtaHeader,
   buildStarterCode,
+  resolveTargetDirectory,
   createOrOpenSolutionFile
 };

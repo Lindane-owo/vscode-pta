@@ -126,11 +126,71 @@ function buildSubmissionPayload({ problemId, problemSetProblemId, problemType, c
   };
 }
 
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&amp;/gi, '&');
+}
+
+function isHtmlContent(text) {
+  return /<(?:p|div|pre|table|br|h[1-6]|ul|ol|span|img)\b[^>]*>/i.test(String(text || ''));
+}
+
+function htmlToPseudoMarkdown(html) {
+  let text = String(html || '').replace(/\r\n/g, '\n');
+  const codeBlocks = [];
+  // Extract <pre> code blocks into placeholders before stripping remaining HTML tags
+  text = text.replace(/<pre[^>]*>(?:<code[^>]*>)?([\s\S]*?)(?:<\/code>)?<\/pre>/gi, (_m, inner) => {
+    const cleaned = decodeHtmlEntities(
+      String(inner || '')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+    );
+    const token = `__PTA_CODE_BLOCK_${codeBlocks.length}__`;
+    codeBlocks.push(`\n\`\`\`\n${cleaned}\n\`\`\`\n`);
+    return token;
+  });
+  // Convert block tags and line breaks to newlines
+  text = text.replace(/<br\s*\/?>/gi, '\n');
+  text = text.replace(/<\/(?:p|div|h[1-6]|li|tr)>/gi, '\n');
+  text = text.replace(/<[^>]+>/g, '');
+  text = decodeHtmlEntities(text);
+  return text.replace(/__PTA_CODE_BLOCK_(\d+)__/g, (_m, idx) => codeBlocks[Number(idx)] || '');
+}
+
+function isPlaceholderTemplate(text) {
+  return /这是一个(?:函数题|编程题|题目)模板|在这里描述函数接口/.test(String(text || ''));
+}
+
+function selectProblemBody(detail) {
+  const rawDesc = String(detail?.description || detail?.problem?.description || '');
+  const rawContent = String(
+    detail?.content || detail?.problemConfig?.content || detail?.problem?.content || ''
+  );
+
+  if (
+    rawDesc.trim() &&
+    (!rawContent.trim() ||
+      isPlaceholderTemplate(rawContent) ||
+      (isHtmlContent(rawDesc) && rawDesc.length > rawContent.length * 1.5))
+  ) {
+    return rawDesc;
+  }
+  return rawContent || rawDesc;
+}
+
 function extractSamples(markdown) {
-  const text = String(markdown || '');
-  if (!text) {
+  const raw = String(markdown || '');
+  if (!raw) {
     return [];
   }
+  const text = isHtmlContent(raw) ? htmlToPseudoMarkdown(raw) : raw;
 
   const headerRegex =
     /(?:^|\n)\s*(?:#+\s*)?(?:\*\*)?\s*(输入样例|输出样例|Sample Input|Sample Output)\s*(\d*)\s*(?:[:：]|\*\*)?\s*(?:\n|$)/gi;
@@ -193,11 +253,96 @@ function extractSamples(markdown) {
   return samples.filter((s) => s.input !== '' || s.output !== '');
 }
 
+function extractPrototypesFromCode(code) {
+  const cleaned = String(code || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+
+  const protoRegex =
+    /^\s*((?:const\s+|unsigned\s+|signed\s+|long\s+|short\s+|struct\s+|enum\s+|union\s+|static\s+|extern\s+)*[A-Za-z_]\w*(?:\s*\*+|\s+[A-Za-z_]\w*)*\s*\*?\s*[A-Za-z_]\w*\s*\([^;{}]*\))\s*;/gm;
+
+  const ignoreFirstToken = new Set([
+    'return',
+    'if',
+    'for',
+    'while',
+    'switch',
+    'typedef',
+    'sizeof',
+    'else',
+    'do',
+    'case',
+    'printf',
+    'scanf'
+  ]);
+
+  const seen = new Set();
+  const skeletons = [];
+  let match;
+
+  while ((match = protoRegex.exec(cleaned)) !== null) {
+    const rawSig = match[1].replace(/\s+/g, ' ').trim();
+    if (!rawSig || /[\u4e00-\u9fff]/.test(rawSig)) {
+      continue;
+    }
+    const firstWord = rawSig.split(/\s+/)[0].replace(/\*+$/, '');
+    if (ignoreFirstToken.has(firstWord)) {
+      continue;
+    }
+    const nameMatch = rawSig.match(/([A-Za-z_]\w*)\s*\(/);
+    if (!nameMatch || nameMatch[1] === 'main') {
+      continue;
+    }
+    if (!seen.has(rawSig)) {
+      seen.add(rawSig);
+      skeletons.push(`${rawSig}\n{\n    \n}`);
+    }
+  }
+
+  return skeletons.join('\n\n');
+}
+
+function extractFunctionSkeleton(markdownOrHtml, judgeProgram) {
+  const raw = String(markdownOrHtml || '');
+  const text = isHtmlContent(raw) ? htmlToPseudoMarkdown(raw) : raw;
+
+  if (text) {
+    const headerRegex =
+      /(?:^|\n)\s*(?:#+\s*)?(?:\*\*)?\s*函数(?:接口定义|原型)\s*(?:[:：]|\*\*)?\s*(?:\n|$)/i;
+    const match = headerRegex.exec(text);
+    if (match) {
+      let section = text.slice(match.index + match[0].length);
+      const nextMdHeading = section.match(/\n\s*#+\s+/);
+      if (nextMdHeading) {
+        section = section.slice(0, nextMdHeading.index);
+      }
+      const codeMatch = section.match(/```[^\n]*\r?\n([\s\S]*?)```/);
+      const candidate = codeMatch ? codeMatch[1] : section;
+      const skeleton = extractPrototypesFromCode(candidate);
+      if (skeleton) {
+        return skeleton;
+      }
+    }
+  }
+
+  if (judgeProgram) {
+    const beforeMain = String(judgeProgram).split(/\bmain\s*\(/)[0] || '';
+    const fromJudge = extractPrototypesFromCode(beforeMain);
+    if (fromJudge) {
+      return fromJudge;
+    }
+  }
+
+  return '';
+}
+
 function extractJudgeProgramFromMarkdown(markdown) {
-  const text = String(markdown || '');
-  if (!text) {
+  const raw = String(markdown || '');
+  if (!raw) {
     return '';
   }
+  const text = isHtmlContent(raw) ? htmlToPseudoMarkdown(raw) : raw;
   const headerRegex =
     /(?:^|\n)\s*(?:#+\s*)?(?:\*\*)?\s*裁判测试程序(?:样例)?\s*(?:[:：]|\*\*)?\s*(?:\n|$)/i;
   const match = headerRegex.exec(text);
@@ -516,5 +661,9 @@ module.exports = {
   extractJudgeProgramFromMarkdown,
   isTerminalSubmission,
   extractUserFromProfile,
-  extractProblemListFromResponse
+  extractProblemListFromResponse,
+  isHtmlContent,
+  htmlToPseudoMarkdown,
+  selectProblemBody,
+  extractFunctionSkeleton
 };

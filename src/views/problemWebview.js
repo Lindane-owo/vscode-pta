@@ -1,7 +1,14 @@
 'use strict';
 
 const vscode = require('vscode');
-const { BASE_URL, extractSamples, extractJudgeProgramFromMarkdown } = require('../api/ptaClient');
+const {
+  BASE_URL,
+  extractSamples,
+  extractJudgeProgramFromMarkdown,
+  extractFunctionSkeleton,
+  isHtmlContent,
+  selectProblemBody
+} = require('../api/ptaClient');
 
 function escapeHtml(str) {
   return String(str || '')
@@ -61,6 +68,92 @@ function splitTableRow(line) {
     .map((cell) => cell.trim());
 }
 
+const SAMPLE_LANGS = new Set(['in', 'out', 'input', 'output', 'text', 'txt', 'plain']);
+const CODE_LANGS = new Set(['c', 'cpp', 'c++', 'cc', 'cxx', 'h', 'hpp', 'java', 'python', 'py', 'js', 'ts']);
+
+function shouldHighlightCode(code, lang) {
+  const normalizedLang = String(lang || '').trim().toLowerCase();
+  if (normalizedLang && SAMPLE_LANGS.has(normalizedLang)) {
+    return false;
+  }
+  if (normalizedLang && CODE_LANGS.has(normalizedLang)) {
+    return true;
+  }
+  return /#include\b|#define\b|\b(?:int|void|char|double|float|long|struct|class|def|return|printf|scanf|std::)\b|\/\*|\/\//.test(
+    String(code || '')
+  );
+}
+
+function decodeBasicEntities(str) {
+  return String(str || '')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&');
+}
+
+function highlightCode(rawCode, lang = '') {
+  const code = String(rawCode || '');
+  if (!shouldHighlightCode(code, lang)) {
+    return escapeHtml(code);
+  }
+
+  const isPy = /^(?:py|python)$/i.test(String(lang || '').trim());
+  const ctrlKeywords = new Set([
+    'return', 'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default',
+    'break', 'continue', 'goto', 'try', 'catch', 'throw', 'using', 'namespace',
+    'import', 'from', 'def', 'elif', 'pass', 'with', 'as', 'yield'
+  ]);
+  const typeKeywords = new Set([
+    'int', 'void', 'char', 'short', 'long', 'float', 'double', 'bool',
+    'signed', 'unsigned', 'const', 'static', 'extern', 'struct', 'union',
+    'enum', 'typedef', 'sizeof', 'auto', 'class', 'public', 'private',
+    'protected', 'virtual', 'template', 'typename', 'true', 'false',
+    'nullptr', 'NULL', 'size_t', 'string', 'vector'
+  ]);
+
+  const tokenRegex = isPy
+    ? /(#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\b0[xX][0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*(?=\s*\()|\b[A-Z][A-Z0-9_]+\b|\b[A-Za-z_]\w*\b)/g
+    : /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[ \t]*(?:include|define|ifdef|ifndef|endif|pragma|if|else|elif|undef)\b|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|<[A-Za-z0-9_./-]+\.h>|\b0[xX][0-9a-fA-F]+\b|\b\d+(?:\.\d+)?[uUlLfF]*\b|\b[A-Za-z_]\w*(?=\s*\()|\b[A-Z][A-Z0-9_]+\b|\b[A-Za-z_]\w*\b)/g;
+
+  let result = '';
+  let lastIndex = 0;
+  let match;
+
+  while ((match = tokenRegex.exec(code)) !== null) {
+    result += escapeHtml(code.slice(lastIndex, match.index));
+    const tok = match[0];
+    const escaped = escapeHtml(tok);
+
+    if (tok.startsWith('/*') || tok.startsWith('//') || (isPy && tok.startsWith('#'))) {
+      result += `<span class="tok-com">${escaped}</span>`;
+    } else if (tok.startsWith('#')) {
+      result += `<span class="tok-pre">${escaped}</span>`;
+    } else if (tok.startsWith('"') || tok.startsWith("'") || (tok.startsWith('<') && tok.endsWith('>'))) {
+      result += `<span class="tok-str">${escaped}</span>`;
+    } else if (/^\d/.test(tok)) {
+      result += `<span class="tok-num">${escaped}</span>`;
+    } else if (ctrlKeywords.has(tok)) {
+      result += `<span class="tok-ctrl">${escaped}</span>`;
+    } else if (typeKeywords.has(tok)) {
+      result += `<span class="tok-type">${escaped}</span>`;
+    } else if (/^[A-Za-z_]\w*$/.test(tok) && /^\s*\(/.test(code.slice(tokenRegex.lastIndex))) {
+      result += `<span class="tok-fn">${escaped}</span>`;
+    } else if (/^[A-Z][A-Z0-9_]+$/.test(tok)) {
+      result += `<span class="tok-macro">${escaped}</span>`;
+    } else {
+      result += escaped;
+    }
+
+    lastIndex = tokenRegex.lastIndex;
+  }
+
+  result += escapeHtml(code.slice(lastIndex));
+  return result;
+}
+
 function renderMarkdown(markdown) {
   const src = String(markdown || '').replace(/\r\n/g, '\n');
   if (!src.trim()) {
@@ -92,7 +185,7 @@ function renderMarkdown(markdown) {
         codeBuf = [];
       } else {
         const langClass = codeLang ? ` class="language-${escapeHtml(codeLang)}"` : '';
-        html.push(`<pre><code${langClass}>${escapeHtml(codeBuf.join('\n'))}</code></pre>`);
+        html.push(`<pre><code${langClass}>${highlightCode(codeBuf.join('\n'), codeLang)}</code></pre>`);
         inCode = false;
         codeLang = '';
         codeBuf = [];
@@ -154,6 +247,14 @@ function renderMarkdown(markdown) {
       continue;
     }
 
+    // Standalone display formula line (only $$...$$ on the whole line)
+    const displayMath = line.trim().match(/^\$\$([\s\S]+?)\$\$$/);
+    if (displayMath) {
+      closeList();
+      html.push(`<div class="math-display">\\[${escapeHtml(displayMath[1].trim())}\\]</div>`);
+      continue;
+    }
+
     if (!line.trim()) {
       closeList();
       continue;
@@ -171,6 +272,25 @@ function renderMarkdown(markdown) {
   return html.join('\n');
 }
 
+function sanitizeHtml(html) {
+  let out = String(html || '')
+    .replace(/<(script|style|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed)\b[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\b(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"')
+    .replace(/\bsrc\s*=\s*(["'])\/\//gi, 'src=$1https://');
+
+  // Apply VS Code syntax highlighting to legacy HTML <pre><code> blocks when they look like source code
+  out = out.replace(/<pre[^>]*>(?:\s*<code[^>]*>)?([\s\S]*?)(?:<\/code>\s*)?<\/pre>/gi, (full, inner) => {
+    const plain = decodeBasicEntities(String(inner || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''));
+    if (!shouldHighlightCode(plain, '')) {
+      return full;
+    }
+    return `<pre><code>${highlightCode(plain, '')}</code></pre>`;
+  });
+  return out;
+}
+
 function normalizeProblemData(detail, fallbackMeta) {
   const problemSetId = String(fallbackMeta.problemSetId);
   const problemSetProblemId = String(detail?.id || fallbackMeta.problemSetProblemId);
@@ -179,7 +299,8 @@ function normalizeProblemData(detail, fallbackMeta) {
   const label = detail?.label || fallbackMeta.label || '';
   const title = detail?.title || fallbackMeta.title || `题目 ${problemSetProblemId}`;
   const score = detail?.score ?? '';
-  const content = detail?.content || detail?.problemConfig?.content || '';
+  const content = selectProblemBody(detail);
+  const isHtml = isHtmlContent(content);
 
   const progConfig =
     detail?.problemConfig?.programmingProblemConfig ||
@@ -195,11 +316,14 @@ function normalizeProblemData(detail, fallbackMeta) {
     '';
   const judgeProgramFromApi = Boolean(apiJudgeProgram);
   const judgeProgram = apiJudgeProgram || extractJudgeProgramFromMarkdown(content);
-  const skeleton =
+  const apiSkeleton =
     progConfig.skeleton ||
     detail?.problemConfig?.codeCompletionProblemConfig?.skeleton ||
     detail?.problemConfig?.codeCompletionProblemConfig?.defaultCode ||
     '';
+  const skeleton =
+    apiSkeleton ||
+    (problemType === 'CODE_COMPLETION' ? extractFunctionSkeleton(content, judgeProgram) : '');
 
   const samples = extractSamples(content);
   const url = `${BASE_URL}/problem-sets/${problemSetId}/exam/problems/${problemSetProblemId}`;
@@ -213,6 +337,7 @@ function normalizeProblemData(detail, fallbackMeta) {
     title,
     score,
     content,
+    isHtml,
     timeLimit,
     memoryLimit,
     codeSizeLimit,
@@ -319,7 +444,7 @@ class ProblemWebview {
       p.problemType === 'CODE_COMPLETION' && p.judgeProgramFromApi && p.judgeProgram
         ? `<section class="extra">
             <h2>裁判测试程序样例</h2>
-            <pre><code>${escapeHtml(p.judgeProgram)}</code></pre>
+            <pre><code>${highlightCode(p.judgeProgram, 'c')}</code></pre>
           </section>`
         : '';
 
@@ -332,7 +457,7 @@ class ProblemWebview {
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" onerror="this.remove()">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" onerror="this.remove()"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
-    onload="try{renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});}catch(e){}"></script>
+    onload="try{renderMathInElement(document.body,{delimiters:[{left:'\\[',right:'\\]',display:true},{left:'$$',right:'$$',display:false},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false}],throwOnError:false});}catch(e){}"></script>
   <style>
     body {
       font-family: var(--vscode-font-family);
@@ -400,12 +525,38 @@ class ProblemWebview {
     }
     pre {
       background: var(--vscode-textCodeBlock-background);
-      padding: 10px 12px;
+      border: 1px solid var(--vscode-panel-border);
+      padding: 12px 14px;
       border-radius: 6px;
       overflow-x: auto;
       font-family: var(--vscode-editor-font-family);
-      font-size: 0.92em;
+      font-size: var(--vscode-editor-font-size, 13px);
+      line-height: 1.5;
+      tab-size: 4;
     }
+    .math-display {
+      text-align: center;
+      margin: 12px 0;
+      overflow-x: auto;
+    }
+    /* VS Code Dark+ syntax highlighting tokens */
+    .tok-com { color: #6A9955; font-style: italic; }
+    .tok-pre { color: #C586C0; }
+    .tok-str { color: #CE9178; }
+    .tok-num { color: #B5CEA8; }
+    .tok-ctrl { color: #C586C0; }
+    .tok-type { color: #569CD6; }
+    .tok-fn { color: #DCDCAA; }
+    .tok-macro { color: #4FC1FF; }
+    /* VS Code Light+ overrides */
+    body.vscode-light .tok-com { color: #008000; }
+    body.vscode-light .tok-pre { color: #AF00DB; }
+    body.vscode-light .tok-str { color: #A31515; }
+    body.vscode-light .tok-num { color: #098658; }
+    body.vscode-light .tok-ctrl { color: #AF00DB; }
+    body.vscode-light .tok-type { color: #0000FF; }
+    body.vscode-light .tok-fn { color: #795E26; }
+    body.vscode-light .tok-macro { color: #0070C1; }
     code {
       font-family: var(--vscode-editor-font-family);
       background: var(--vscode-textCodeBlock-background);
@@ -460,6 +611,10 @@ class ProblemWebview {
     th {
       background: var(--vscode-textCodeBlock-background);
     }
+    img {
+      max-width: 100%;
+      height: auto;
+    }
   </style>
 </head>
 <body>
@@ -479,7 +634,7 @@ class ProblemWebview {
   </div>
 
   <article class="content">
-    ${renderMarkdown(p.content)}
+    ${p.isHtml ? sanitizeHtml(p.content) : renderMarkdown(p.content)}
   </article>
 
   ${judgeHtml}
@@ -510,5 +665,7 @@ module.exports = {
   ProblemWebview,
   normalizeProblemData,
   formatMemoryLimit,
+  sanitizeHtml,
+  highlightCode,
   renderMarkdown
 };

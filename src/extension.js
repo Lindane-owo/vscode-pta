@@ -3,7 +3,7 @@
 const vscode = require('vscode');
 const { BASE_URL, PtaClient, parseProblemUrl } = require('./api/ptaClient');
 const { AuthManager } = require('./auth/authManager');
-const { parsePtaHeader, createOrOpenSolutionFile } = require('./workspace/codeHelper');
+const { parsePtaHeader, createOrOpenSolutionFile, editStarterTemplate } = require('./workspace/codeHelper');
 const { runLocalTests } = require('./runner/localTester');
 const { ProblemSetsTreeProvider, HistoryTreeProvider } = require('./views/ptaTreeProvider');
 const { ProblemWebview } = require('./views/problemWebview');
@@ -204,7 +204,7 @@ function activate(context) {
   const problemWebview = new ProblemWebview({
     onCreateCode: async (problem) => {
       try {
-        await createOrOpenSolutionFile(problem, getDefaultCompiler(), vscode);
+        await createOrOpenSolutionFile(problem, getDefaultCompiler(), vscode, context);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         vscode.window.showErrorMessage(`创建代码文件失败：${message}`);
@@ -371,6 +371,7 @@ function activate(context) {
       { label: '$(beaker) 本地测试样例', detail: '自动提取题面样例并在本地编译/运行（C / C++ / Python）', cmd: 'pta.localTest' },
       { label: '$(history) 查看最近一次评测', detail: '重新打开最近提交的评测结果面板', cmd: 'pta.lastSubmission' },
       { label: `$(settings-gear) 切换默认编译器（当前: ${currentCompiler}）`, detail: '一键切换 C / C++ / Clang++ / Python 3 / Java', cmd: 'pta.selectCompiler' },
+      { label: '$(file-code) 编辑自定义缺省源', detail: '自定义 C / C++ / Python / Java 编程题初始代码模板', cmd: 'pta.editTemplate' },
       { label: '$(globe) 内置浏览器打开 PTA', detail: '在 VS Code 内置浏览器打开 https://pintia.cn', cmd: 'pta.openInBrowser' },
       { label: '$(cloud-download) 检查插件更新', detail: '检查 GitHub 最新 Release 并支持一键覆盖更新', cmd: 'pta.checkUpdate' },
       authManager.isLoggedIn
@@ -398,6 +399,7 @@ function activate(context) {
     vscode.commands.registerCommand('pta.localTest', () => handleLocalTest(null)),
     vscode.commands.registerCommand('pta.lastSubmission', lastSubmission),
     vscode.commands.registerCommand('pta.selectCompiler', selectCompiler),
+    vscode.commands.registerCommand('pta.editTemplate', () => editStarterTemplate(vscode, context)),
     vscode.commands.registerCommand('pta.openInBrowser', openInBrowser),
     vscode.commands.registerCommand('pta.checkUpdate', () => checkForUpdates(context, vscode, { silent: false })),
     vscode.commands.registerCommand('pta.refreshProblemSets', () => problemSetsProvider.refresh()),

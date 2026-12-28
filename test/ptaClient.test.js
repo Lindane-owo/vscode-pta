@@ -16,7 +16,15 @@ const {
   isHtmlContent,
   selectProblemBody
 } = require('../src/api/ptaClient');
-const { parsePtaHeader, buildStarterCode, resolveTargetDirectory } = require('../src/workspace/codeHelper');
+const {
+  parsePtaHeader,
+  buildStarterCode,
+  buildStarterCodeWithCursor,
+  renderTemplateContent,
+  extractCursorPosition,
+  resolveCustomTemplate,
+  resolveTargetDirectory
+} = require('../src/workspace/codeHelper');
 const { normalizeOutput, spliceJudgeProgram } = require('../src/runner/localTester');
 const { extractPtaCookieFromCdpCookies } = require('../src/auth/browserLogin');
 const {
@@ -484,4 +492,110 @@ test('updateChecker isValidZipBuffer and downloadVsixToTemp validate ZIP header 
       }),
     /HTTP 500/
   );
+});
+
+test('renderTemplateContent and extractCursorPosition handle placeholders and $0', () => {
+  const rendered = renderTemplateContent('// ${fullTitle} | ${url} | ${date} | ${datetime} | ${compiler} | ${unknown}', {
+    title: 'A+B',
+    label: '7-1',
+    fullTitle: '7-1 A+B',
+    url: 'https://pintia.cn/problem-sets/1/exam/problems/2',
+    date: '2026-12-28',
+    datetime: '2026-12-28 09:30:00',
+    compiler: 'GCC'
+  });
+  assert.equal(
+    rendered,
+    '// 7-1 A+B | https://pintia.cn/problem-sets/1/exam/problems/2 | 2026-12-28 | 2026-12-28 09:30:00 | GCC | ${unknown}'
+  );
+
+  const posRes = extractCursorPosition('int main() {\n    $0\n    return 0;\n}\n');
+  assert.equal(posRes.content, 'int main() {\n    \n    return 0;\n}\n');
+  assert.deepEqual(posRes.cursor, { line: 1, character: 4 });
+
+  const noCursor = extractCursorPosition('int main() { return 0; }');
+  assert.equal(noCursor.cursor, null);
+});
+
+test('buildStarterCodeWithCursor supports custom templates for PROGRAMMING and preserves CODE_COMPLETION', () => {
+  const built = buildStarterCodeWithCursor({
+    problemSetId: '10',
+    problemSetProblemId: '20',
+    problemId: '30',
+    problemType: 'PROGRAMMING',
+    label: '7-1',
+    title: 'Test',
+    compiler: 'GCC',
+    customTemplate: '// ${fullTitle} (${date})\n#include <stdio.h>\nint main(void) {\n    $0\n    return 0;\n}',
+    now: new Date(2026, 11, 28, 9, 30, 0)
+  });
+  assert.ok(built.content.startsWith('// @pta problemSetId=10 problemSetProblemId=20 problemId=30 problemType=PROGRAMMING'));
+  assert.ok(built.content.includes('// 7-1 Test (2026-12-28)'));
+  assert.ok(!built.content.includes('$0'));
+  assert.deepEqual(built.cursor, { line: 5, character: 4 });
+
+  // Should not duplicate @pta header if custom template already contains one
+  const withHeader = buildStarterCode({
+    problemSetId: '10',
+    problemSetProblemId: '20',
+    problemId: '30',
+    problemType: 'PROGRAMMING',
+    compiler: 'GCC',
+    customTemplate: '// @pta problemSetId=10 problemSetProblemId=20 problemId=30 problemType=PROGRAMMING\nint main(void) { return 0; }'
+  });
+  assert.equal((withHeader.match(/@pta/g) || []).length, 1);
+
+  // CODE_COMPLETION ignores customTemplate and keeps extracted skeleton
+  const funcBuilt = buildStarterCodeWithCursor({
+    problemSetId: '10',
+    problemSetProblemId: '20',
+    problemId: '30',
+    problemType: 'CODE_COMPLETION',
+    compiler: 'GCC',
+    skeleton: 'int f(int x)\n{\n    \n}',
+    customTemplate: 'int main() { return 0; }'
+  });
+  assert.ok(funcBuilt.content.includes('int f(int x)'));
+  assert.ok(!funcBuilt.content.includes('int main()'));
+  assert.equal(funcBuilt.cursor, null);
+});
+
+test('resolveCustomTemplate prioritizes configuredFiles over managed template over null', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vscode-pta-tpl-'));
+  try {
+    const storageDir = path.join(tmpRoot, 'storage');
+    const managedDir = path.join(storageDir, 'templates');
+    fs.mkdirSync(managedDir, { recursive: true });
+    const managedFile = path.join(managedDir, 'template.c');
+    const extFile = path.join(tmpRoot, 'my_template.c');
+
+    assert.equal(
+      resolveCustomTemplate({ compiler: 'GCC', configuredFiles: {}, globalStorageDir: storageDir }),
+      null
+    );
+
+    fs.writeFileSync(managedFile, '// managed', 'utf8');
+    const fromManaged = resolveCustomTemplate({
+      compiler: 'GCC',
+      configuredFiles: {},
+      globalStorageDir: storageDir
+    });
+    assert.equal(fromManaged.source, 'managed');
+    assert.equal(fromManaged.content, '// managed');
+
+    fs.writeFileSync(extFile, '// external', 'utf8');
+    const fromExt = resolveCustomTemplate({
+      compiler: 'GCC',
+      configuredFiles: { c: extFile },
+      globalStorageDir: storageDir
+    });
+    assert.equal(fromExt.source, 'configured');
+    assert.equal(fromExt.content, '// external');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });

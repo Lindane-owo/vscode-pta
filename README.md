@@ -8,7 +8,7 @@
 - **安全的 Cookie 登录**：通过 VS Code `SecretStorage` 安全保存 `PTASession` Cookie，底部状态栏实时显示登录状态。
 - **我的题目集与最近浏览**：左侧活动栏提供 TreeView 浏览已加入的题目集（支持编程题 `PROGRAMMING` 与函数题 `CODE_COMPLETION`）与历史记录。
 - **右侧分屏题面预览**：支持从题目集或粘贴链接打开题面，渲染 Markdown、KaTeX 公式、时间/内存限制、函数题裁判程序与带一键复制的样例卡片。
-- **自动生成代码文件与一键提交**：自动在文件顶部写入 `@pta` 元信息注释；一键提交并轮询实时判题结果、编译错误日志与测试点明细。
+- **自动生成代码文件与一键提交**：自动在文件顶部写入 `@pta` 元信息注释；支持自定义编程题缺省源（模板文件 + 常用占位符 + `$0` 光标定位）；一键提交并轮询实时判题结果、编译错误日志与测试点明细。
 - **本地样例测试（支持 C / C++ / Python）**：自动提取题面样例，调用本地编译器（C/C++ 优先读取 `pta.cppCompilerPath` / `C_Cpp.default.compilerPath`）或 Python 解释器逐样例比对输出。
 - **内置浏览器兜底**：遇到客观题或网页端操作时，可一键在 VS Code 内置浏览器打开 PTA。
 - **自动检查与一键更新**：每次启动 VS Code 静默检测 GitHub 最新 Release，支持弹窗一键下载校验 `.vsix` 并覆盖安装；也可在快捷菜单手动触发「检查插件更新」。
@@ -18,10 +18,10 @@
 ### 1. 安装插件
 
 **方式一：从 GitHub Releases 下载安装包（推荐）**
-1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.3.vsix`。
+1. 前往 [Releases](https://github.com/Lindane-owo/vscode-pta/releases) 下载最新的 `vscode-pta-0.1.4.vsix`。
 2. 在终端运行：
    ```bash
-   code --install-extension vscode-pta-0.1.3.vsix
+   code --install-extension vscode-pta-0.1.4.vsix
    ```
    或在扩展面板（`Ctrl+Shift+X`）右上角菜单选择 **从 VSIX 安装...**。
 
@@ -30,7 +30,7 @@
 git clone https://github.com/Lindane-owo/vscode-pta.git
 cd vscode-pta
 npm run package
-code --install-extension vscode-pta-0.1.3.vsix
+code --install-extension vscode-pta-0.1.4.vsix
 ```
 
 ### 2. 登录（点击直接拉起浏览器）
@@ -53,6 +53,7 @@ code --install-extension vscode-pta-0.1.3.vsix
 | `PTA: 登录` | 直接拉起浏览器自动登录 |
 | `PTA: 退出登录` | 清除本地保存的 Cookie |
 | `PTA: 切换默认编译器` | 一键切换 `GCC` (C) / `GXX` (C++) / `CLANGXX` / `PYTHON3` / `JAVAC` |
+| `PTA: 编辑自定义缺省源` | 打开或重置 C / C++ / Python / Java 编程题缺省源模板文件 |
 | `PTA: 通过链接打开题目` | 粘贴 PTA 题目 URL 或 `problemSetId/problemSetProblemId` 简写 |
 | `PTA: 浏览我的题目集` | 快速选择题目集与题目 |
 | `PTA: 提交当前代码` | 提交当前活动编辑器代码并轮询评测结果 |
@@ -68,6 +69,9 @@ code --install-extension vscode-pta-0.1.3.vsix
 - `pta.cppCompilerPath`：本地测试样例的 C/C++ 编译器路径（留空则自动继承 `C_Cpp.default.compilerPath` 或系统 PATH 中的 `gcc`/`g++`）。
 - `pta.webviewViewColumn`：题面与评测面板的打开位置（默认 `Beside`）。
 - `pta.checkUpdates`：是否在每次启动 VS Code 时自动静默检查 GitHub 新版本（默认 `true`）。
+- `pta.templateFiles`：按语言（`c` / `cpp` / `python` / `java`）指定外部自定义缺省源模板文件路径（仅对编程题生效；留空则优先使用「编辑自定义缺省源」保存的模板，否则使用内置默认）。
+
+> 自定义缺省源支持可选占位符 `${title}`、`${label}`、`${fullTitle}`、`${url}`、`${date}`、`${datetime}`、`${compiler}` 以及光标定位标记 `$0`（不写则原样生成）。
 
 ## 开发与打包
 

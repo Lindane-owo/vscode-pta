@@ -10,6 +10,28 @@ const {
   selectProblemBody
 } = require('../api/ptaClient');
 
+const PTA_IMAGE_BASE_URL = 'https://images.ptausercontent.com';
+
+function resolvePtaImageUrl(rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (!url) {
+    return '';
+  }
+  if (url.startsWith('~/')) {
+    return `${PTA_IMAGE_BASE_URL}/${url.slice(2).replace(/^\/+/, '')}`;
+  }
+  if (url.startsWith('//')) {
+    return `https:${url}`;
+  }
+  if (url.startsWith('/')) {
+    return `${BASE_URL}${url}`;
+  }
+  if (/^https?:\/\//i.test(url)) {
+    return url;
+  }
+  return '';
+}
+
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -53,8 +75,31 @@ function renderInlineMarkdown(text) {
   out = out.replace(/\\([\\`*_{}[\]()#+\-.!~|])/g, (_, ch) => stash(ch));
   // Allow inline <br> / <br/> tags inside Markdown paragraphs
   out = out.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
-  // Images
-  out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<img src="$2" alt="$1" style="max-width:100%;">');
+  // Images (supports https://, http://, ~/..., //..., and /... PTA paths)
+  out = out.replace(
+    /!\[([^\]]*)\]\(([^\s)]+)(?:\s+(?:&quot;[^&]*&quot;|&#39;[^&]*&#39;))?\)/g,
+    (full, alt, rawUrl) => {
+      const resolved = resolvePtaImageUrl(rawUrl);
+      return resolved
+        ? stash(`<img src="${resolved}" alt="${alt}" referrerpolicy="no-referrer" style="max-width:100%;">`)
+        : full;
+    }
+  );
+  // Safe inline HTML <img> tags embedded in Markdown
+  out = out.replace(/&lt;img\b([\s\S]*?)&gt;/gi, (full, attrs) => {
+    const srcMatch = attrs.match(/\bsrc\s*=\s*(?:&quot;([^&]+)&quot;|&#39;([^&]+)&#39;|([^\s]+))/i);
+    if (!srcMatch) {
+      return full;
+    }
+    const rawSrc = srcMatch[1] || srcMatch[2] || srcMatch[3] || '';
+    const resolved = resolvePtaImageUrl(rawSrc);
+    if (!resolved) {
+      return full;
+    }
+    const altMatch = attrs.match(/\balt\s*=\s*(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;)/i);
+    const alt = altMatch ? altMatch[1] ?? altMatch[2] ?? '' : '';
+    return stash(`<img src="${resolved}" alt="${alt}" referrerpolicy="no-referrer" style="max-width:100%;">`);
+  });
   // Links
   out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
   // Bold & italic (CommonMark-like flanking so pointer *s1, *s2 isn't mangled into <em>)
@@ -318,7 +363,9 @@ function sanitizeHtml(html) {
     .replace(/<(script|style|iframe|object|embed)\b[^>]*\/?>/gi, '')
     .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/\b(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"')
-    .replace(/\bsrc\s*=\s*(["'])\/\//gi, 'src=$1https://');
+    .replace(/\bsrc\s*=\s*(["'])~\/([^"']*)\1/gi, (_m, q, rest) => `src=${q}${PTA_IMAGE_BASE_URL}/${rest.replace(/^\/+/, '')}${q}`)
+    .replace(/\bsrc\s*=\s*(["'])\/\//gi, 'src=$1https://')
+    .replace(/\bsrc\s*=\s*(["'])\/(?!\/)/gi, `src=$1${BASE_URL}/`);
 
   // Apply VS Code syntax highlighting to legacy HTML <pre><code> blocks when they look like source code
   out = out.replace(/<pre[^>]*>(?:\s*<code[^>]*>)?([\s\S]*?)(?:<\/code>\s*)?<\/pre>/gi, (full, inner) => {
@@ -436,7 +483,7 @@ class ProblemWebview {
       });
     } else {
       this._panel.title = panelTitle;
-      this._panel.reveal(getViewColumn(), false);
+      this._panel.reveal(this._panel.viewColumn, true);
     }
 
     this._panel.webview.html = this._buildHtml(problem);
@@ -495,6 +542,7 @@ class ProblemWebview {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
   <title>${escapeHtml(p.title)}</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" onerror="this.remove()">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" onerror="this.remove()"></script>
@@ -656,6 +704,9 @@ class ProblemWebview {
     img {
       max-width: 100%;
       height: auto;
+      background: #fff;
+      border-radius: 6px;
+      padding: 4px;
     }
   </style>
 </head>
@@ -710,5 +761,6 @@ module.exports = {
   formatMemoryLimit,
   sanitizeHtml,
   highlightCode,
-  renderMarkdown
+  renderMarkdown,
+  resolvePtaImageUrl
 };

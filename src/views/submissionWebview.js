@@ -136,7 +136,7 @@ class SubmissionWebview {
       });
     } else {
       this._panel.title = title;
-      this._panel.reveal(getViewColumn(), false);
+      this._panel.reveal(this._panel.viewColumn, true);
     }
 
     this._panel.webview.html = this._buildHtml(submissionData, this._lastContext);

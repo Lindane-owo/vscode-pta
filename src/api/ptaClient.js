@@ -324,9 +324,15 @@ function extractFunctionSkeleton(markdownOrHtml, judgeProgram) {
       if (nextMdHeading) {
         section = section.slice(0, nextMdHeading.index);
       }
-      const codeMatch = section.match(/```[^\n]*\r?\n([\s\S]*?)```/);
-      const candidate = codeMatch ? codeMatch[1] : section.replace(/\\([*_])/g, '$1');
-      const skeleton = extractPrototypesFromCode(candidate);
+      const chunks = [];
+      for (const m of section.matchAll(/```[^\n]*\r?\n([\s\S]*?)```/g)) {
+        chunks.push(m[1]);
+      }
+      const outsideFences = section
+        .replace(/```[^\n]*\r?\n[\s\S]*?```/g, '\n')
+        .replace(/\\([*_])/g, '$1');
+      chunks.push(outsideFences);
+      const skeleton = extractPrototypesFromCode(chunks.join('\n'));
       if (skeleton) {
         return skeleton;
       }
@@ -338,6 +344,17 @@ function extractFunctionSkeleton(markdownOrHtml, judgeProgram) {
     const fromJudge = extractPrototypesFromCode(beforeMain);
     if (fromJudge) {
       return fromJudge;
+    }
+  }
+
+  if (text) {
+    const beforeJudge = text
+      .split(/(?:^|\n)\s*(?:#+\s*)?(?:\*\*)?\s*裁判测试程序/i)[0]
+      .replace(/```[^\n]*\r?\n([\s\S]*?)```/g, '\n$1\n')
+      .replace(/\\([*_])/g, '$1');
+    const fromBody = extractPrototypesFromCode(beforeJudge);
+    if (fromBody) {
+      return fromBody;
     }
   }
 

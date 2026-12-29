@@ -3,7 +3,12 @@
 const vscode = require('vscode');
 const { BASE_URL, PtaClient, parseProblemUrl, isTerminalSubmission } = require('./api/ptaClient');
 const { AuthManager } = require('./auth/authManager');
-const { parsePtaHeader, createOrOpenSolutionFile, editStarterTemplate } = require('./workspace/codeHelper');
+const {
+  parsePtaHeader,
+  stripPtaContext,
+  createOrOpenSolutionFile,
+  editStarterTemplate
+} = require('./workspace/codeHelper');
 const { runLocalTests } = require('./runner/localTester');
 const { ProblemSetsTreeProvider, HistoryTreeProvider } = require('./views/ptaTreeProvider');
 const { ProblemWebview } = require('./views/problemWebview');
@@ -183,7 +188,7 @@ function activate(context) {
             problemSetProblemId: target.problemSetProblemId,
             problemType: target.problemType,
             compiler,
-            program: code
+            program: stripPtaContext(code)
           });
         }
       );

@@ -227,6 +227,55 @@ function resolveSolutionFilePath({ targetDir, problemMeta, compiler, fileNameSty
   return pickUnique(targetDir, candidates);
 }
 
+function extractJudgePreamble(judgeProgram) {
+  const normalized = String(judgeProgram || '').replace(/\r\n/g, '\n');
+  if (!normalized.trim()) {
+    return '';
+  }
+
+  let cutIndex = normalized.length;
+  const placeholderMatch = normalized.match(
+    /\/\*\s*(?:你的代码将被嵌在这里|请在这里填写答案|Your code will be embedded here)[\s\S]*?\*\//i
+  );
+  if (placeholderMatch && placeholderMatch.index < cutIndex) {
+    cutIndex = placeholderMatch.index;
+  }
+
+  const mainMatch = normalized.match(/(?:^|\n)[ \t]*(?:int|void|signed)\s+main\s*\(/);
+  if (mainMatch && mainMatch.index < cutIndex) {
+    cutIndex = mainMatch.index;
+  }
+
+  const lines = normalized.slice(0, cutIndex).split('\n');
+  const codeStartRegex =
+    /^\s*(?:#|\/\/|\/\*|int\b|void\b|char\b|double\b|float\b|long\b|short\b|unsigned\b|signed\b|struct\b|typedef\b|enum\b|const\b|static\b|extern\b|class\b|using\b|namespace\b|template\b|bool\b)/;
+
+  let startIdx = 0;
+  while (startIdx < lines.length) {
+    const line = lines[startIdx];
+    if (!line.trim()) {
+      startIdx += 1;
+      continue;
+    }
+    if (codeStartRegex.test(line) || !/[\u4e00-\u9fff]/.test(line)) {
+      break;
+    }
+    startIdx += 1;
+  }
+
+  return lines.slice(startIdx).join('\n').trim();
+}
+
+function stripPtaContext(code) {
+  const raw = String(code || '');
+  if (!raw.includes('@pta-context')) {
+    return raw;
+  }
+  const regionRegex =
+    /^[ \t]*(?:\/\/|#)[ \t]*#region[ \t]+@pta-context[^\r\n]*\r?\n[\s\S]*?^[ \t]*(?:\/\/|#)[ \t]*#endregion[ \t]+@pta-context[^\r\n]*(?:\r?\n)?/gm;
+  return raw.replace(regionRegex, '').replace(/\n{3,}/g, '\n\n');
+}
+
 function parsePtaHeader(text) {
   const head = String(text || '').split(/\r?\n/).slice(0, 20);
   for (const line of head) {
@@ -258,6 +307,7 @@ function buildStarterCodeWithCursor({
   label = '',
   compiler = 'GXX',
   skeleton = '',
+  judgeProgram = '',
   customTemplate = '',
   url = '',
   now = new Date()
@@ -270,7 +320,19 @@ function buildStarterCodeWithCursor({
 
   if (problemType === 'CODE_COMPLETION') {
     const body = skeleton && skeleton.trim() ? skeleton.trim() : `${comment} 在此处实现题目要求的函数`;
-    return { content: `${top}\n\n${body}\n`, cursor: null };
+    const bodyWithCursor = body.replace(/\{\n([ \t]*)\n\}/, '{\n$1$0\n}');
+    const preamble = extractJudgePreamble(judgeProgram);
+    if (preamble) {
+      const regionStart = `${comment} #region @pta-context (仅用于本地补全与语法检查，提交与本地测试时自动移除)`;
+      const regionEnd = `${comment} #endregion @pta-context`;
+      const contextFoldLine = top.split('\n').length;
+      const rawOutput = `${top}\n${regionStart}\n${preamble}\n${regionEnd}\n\n${bodyWithCursor}\n`;
+      const { content, cursor } = extractCursorPosition(rawOutput);
+      return { content, cursor, contextFoldLine };
+    }
+    const rawOutput = `${top}\n\n${bodyWithCursor}\n`;
+    const { content, cursor } = extractCursorPosition(rawOutput);
+    return { content, cursor, contextFoldLine: null };
   }
 
   const upperCompiler = String(compiler || 'GXX').toUpperCase();
@@ -343,6 +405,7 @@ async function createOrOpenSolutionFile(problemMeta, compiler, vscode, context =
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
   let cursor = null;
+  let contextFoldLine = null;
   if (!fs.existsSync(filePath)) {
     const custom =
       problemMeta.problemType === 'CODE_COMPLETION'
@@ -355,6 +418,7 @@ async function createOrOpenSolutionFile(problemMeta, compiler, vscode, context =
     });
     fs.writeFileSync(filePath, built.content, 'utf8');
     cursor = built.cursor;
+    contextFoldLine = built.contextFoldLine ?? null;
   }
 
   const doc = await vscode.workspace.openTextDocument(filePath);
@@ -362,6 +426,13 @@ async function createOrOpenSolutionFile(problemMeta, compiler, vscode, context =
     viewColumn: vscode.ViewColumn.One,
     preview: false
   });
+  if (contextFoldLine !== null && editor) {
+    try {
+      await vscode.commands.executeCommand('editor.fold', { selectionLines: [contextFoldLine] });
+    } catch {
+      // Folding is best-effort
+    }
+  }
   if (cursor && editor) {
     const pos = new vscode.Position(cursor.line, cursor.character);
     editor.selection = new vscode.Selection(pos, pos);
@@ -473,6 +544,8 @@ module.exports = {
   renderTemplateContent,
   extractCursorPosition,
   resolveCustomTemplate,
+  extractJudgePreamble,
+  stripPtaContext,
   parsePtaHeader,
   buildStarterCodeWithCursor,
   buildStarterCode,

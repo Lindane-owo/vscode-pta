@@ -24,6 +24,8 @@ const {
   renderTemplateContent,
   extractCursorPosition,
   resolveCustomTemplate,
+  extractJudgePreamble,
+  stripPtaContext,
   resolveTargetDirectory,
   resolveSolutionFilePath
 } = require('../src/workspace/codeHelper');
@@ -559,7 +561,7 @@ test('buildStarterCodeWithCursor supports custom templates for PROGRAMMING and p
   });
   assert.ok(funcBuilt.content.includes('int f(int x)'));
   assert.ok(!funcBuilt.content.includes('int main()'));
-  assert.equal(funcBuilt.cursor, null);
+  assert.deepEqual(funcBuilt.cursor, { line: 4, character: 4 });
 });
 
 test('resolveCustomTemplate prioritizes configuredFiles over managed template over null', () => {
@@ -945,4 +947,220 @@ test('ProblemWebview includes switchProblem action and package.json commands/key
       `Keybinding command ${kb.command} not registered in extension.js`
     );
   }
+});
+
+test('extractFunctionSkeleton extracts all 3 functions across separate blocks or bare prose lines', () => {
+  const multiBlock = `
+### 函数接口定义：
+\`\`\`c
+void Swap(STUDENT * s1,STUDENT * s2) ;
+\`\`\`
+其中参数s1,s2为指向两个结构体的指针。
+\`\`\`c
+int Comp(STUDENT * s1,STUDENT * s2) ;
+\`\`\`
+其中参数s1,s2用于比较两个结构体。
+\`\`\`c
+void Sort(STUDENT a[],int size) ;
+\`\`\`
+### 裁判测试程序样例：
+`;
+  const skel1 = extractFunctionSkeleton(multiBlock, '');
+  assert.ok(skel1.includes('void Swap(STUDENT * s1,STUDENT * s2)\n{\n    \n}'));
+  assert.ok(skel1.includes('int Comp(STUDENT * s1,STUDENT * s2)\n{\n    \n}'));
+  assert.ok(skel1.includes('void Sort(STUDENT a[],int size)\n{\n    \n}'));
+
+  const bareLines = `
+程序中用到3个函数，分别为：
+
+void Swap(STUDENT * s1,STUDENT * s2) ;
+
+其中参数s1,s2为指向两个结构体的指针。
+
+int Comp(STUDENT * s1,STUDENT * s2) ;
+
+void Sort(STUDENT a[],int size) ;
+`;
+  const skel2 = extractFunctionSkeleton(bareLines, '');
+  assert.ok(skel2.includes('void Swap(STUDENT * s1,STUDENT * s2)\n{\n    \n}'));
+  assert.ok(skel2.includes('int Comp(STUDENT * s1,STUDENT * s2)\n{\n    \n}'));
+  assert.ok(skel2.includes('void Sort(STUDENT a[],int size)\n{\n    \n}'));
+});
+
+test('extractJudgePreamble, @pta-context generation, stripPtaContext, and spliceJudgeProgram avoid redefinition', () => {
+  const judge = `函数被调用 的例子如下：
+#include <stdio.h>
+
+typedef struct
+{
+    char id[16];
+    int total;
+    int ce;
+    int ws;
+}STUDENT;
+
+void Swap(STUDENT * s1,STUDENT * s2) ;
+
+int main() {
+    STUDENT a, b;
+    Swap(&a, &b);
+    return 0;
+}
+
+/* 请在这里填写答案 */`;
+
+  const preamble = extractJudgePreamble(judge);
+  assert.ok(preamble.startsWith('#include <stdio.h>'));
+  assert.ok(preamble.includes('}STUDENT;'));
+  assert.ok(preamble.includes('void Swap(STUDENT * s1,STUDENT * s2) ;'));
+  assert.ok(!preamble.includes('函数被调用'));
+  assert.ok(!preamble.includes('int main()'));
+  assert.ok(!preamble.includes('请在这里填写答案'));
+
+  // Placeholder before main()
+  const judgeBeforeMain = `#include <stdio.h>\n#define N 10\n/* 你的代码将被嵌在这里 */\nint main(){return 0;}`;
+  const pre2 = extractJudgePreamble(judgeBeforeMain);
+  assert.equal(pre2, '#include <stdio.h>\n#define N 10');
+
+  // buildStarterCodeWithCursor embeds foldable @pta-context and sets cursor inside function body
+  const built = buildStarterCodeWithCursor({
+    problemSetId: '1',
+    problemSetProblemId: '2',
+    problemId: '3',
+    problemType: 'CODE_COMPLETION',
+    label: '6-1',
+    title: 'Swap',
+    compiler: 'GCC',
+    skeleton: 'void Swap(STUDENT * s1,STUDENT * s2)\n{\n    \n}',
+    judgeProgram: judge
+  });
+  assert.ok(built.content.includes('// #region @pta-context'));
+  assert.ok(built.content.includes('// #endregion @pta-context'));
+  assert.ok(built.content.includes('}STUDENT;'));
+  assert.equal(built.contextFoldLine, 2);
+  assert.ok(built.cursor && built.cursor.line > built.contextFoldLine);
+  assert.equal(built.cursor.character, 4);
+
+  // stripPtaContext removes the context block cleanly and keeps @pta header + implementation
+  const stripped = stripPtaContext(built.content);
+  assert.ok(stripped.includes('@pta problemSetId=1'));
+  assert.ok(!stripped.includes('@pta-context'));
+  assert.ok(!stripped.includes('typedef struct'));
+  assert.ok(stripped.includes('void Swap(STUDENT * s1,STUDENT * s2)'));
+
+  // spliceJudgeProgram produces typedef struct exactly ONCE
+  const combined = spliceJudgeProgram(built.content, judge);
+  assert.equal((combined.match(/typedef struct/g) || []).length, 1);
+  assert.ok(combined.includes('void Swap(STUDENT * s1,STUDENT * s2)'));
+});
+
+test('ProblemWebview.show refreshes existing panel in place without changing column or stealing focus', () => {
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  let createCalls = 0;
+  const revealCalls = [];
+  const fakePanel = {
+    viewColumn: 2,
+    title: '',
+    webview: { html: '', onDidReceiveMessage: () => {} },
+    onDidDispose: () => {},
+    reveal: (col, preserveFocus) => revealCalls.push({ col, preserveFocus })
+  };
+
+  Module._load = function (request, parent, isMain) {
+    if (request === 'vscode') {
+      return {
+        workspace: { getConfiguration: () => ({ get: () => 'Beside' }) },
+        ViewColumn: { Beside: -2, Active: -1, One: 1, Two: 2 },
+        window: {
+          createWebviewPanel: () => {
+            createCalls += 1;
+            return fakePanel;
+          }
+        }
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  let ProblemWebview;
+  try {
+    delete require.cache[require.resolve('../src/views/problemWebview')];
+    ({ ProblemWebview } = require('../src/views/problemWebview'));
+  } finally {
+    Module._load = origLoad;
+  }
+
+  const view = new ProblemWebview();
+  view.show({ id: '1', label: '6-1', title: 'First', content: 'A' }, { problemSetId: '10', problemSetProblemId: '1' });
+  view.show({ id: '2', label: '6-2', title: 'Second', content: 'B' }, { problemSetId: '10', problemSetProblemId: '2' });
+
+  assert.equal(createCalls, 1);
+  assert.deepEqual(revealCalls, [{ col: 2, preserveFocus: true }]);
+  assert.equal(fakePanel.title, '6-2 Second');
+});
+
+test('resolvePtaImageUrl, renderMarkdown, sanitizeHtml, and ProblemWebview handle PTA ~/ images with no-referrer', () => {
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'vscode') {
+      return {
+        workspace: { getConfiguration: () => ({ get: () => 'Beside' }) },
+        ViewColumn: { Beside: -2, Active: -1, One: 1, Two: 2 }
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  let resolvePtaImageUrl;
+  let renderMarkdown;
+  let sanitizeHtml;
+  let ProblemWebview;
+  try {
+    delete require.cache[require.resolve('../src/views/problemWebview')];
+    ({ resolvePtaImageUrl, renderMarkdown, sanitizeHtml, ProblemWebview } = require('../src/views/problemWebview'));
+  } finally {
+    Module._load = origLoad;
+  }
+
+  assert.equal(
+    resolvePtaImageUrl('~/72db82b1-f40c-47d9-8442-788e32cc7ec0.jpg'),
+    'https://images.ptausercontent.com/72db82b1-f40c-47d9-8442-788e32cc7ec0.jpg'
+  );
+  assert.equal(
+    resolvePtaImageUrl('//images.ptausercontent.com/a.png'),
+    'https://images.ptausercontent.com/a.png'
+  );
+  assert.equal(resolvePtaImageUrl('/images/a.png'), 'https://pintia.cn/images/a.png');
+  assert.equal(resolvePtaImageUrl('javascript:alert(1)'), '');
+
+  const mdImg = renderMarkdown('![1.jpg](~/72db82b1-f40c-47d9-8442-788e32cc7ec0.jpg)');
+  assert.ok(
+    mdImg.includes(
+      '<img src="https://images.ptausercontent.com/72db82b1-f40c-47d9-8442-788e32cc7ec0.jpg" alt="1.jpg" referrerpolicy="no-referrer"'
+    )
+  );
+
+  const inlineHtmlImg = renderMarkdown('<img src="~/abc.png" alt="demo">');
+  assert.ok(
+    inlineHtmlImg.includes('<img src="https://images.ptausercontent.com/abc.png" alt="demo" referrerpolicy="no-referrer"')
+  );
+
+  const legacyHtml = sanitizeHtml('<p><img src="~/legacy.png"></p>');
+  assert.ok(legacyHtml.includes('src="https://images.ptausercontent.com/legacy.png"'));
+
+  const pageHtml = new ProblemWebview()._buildHtml({
+    label: '6-1',
+    title: 'Whirl',
+    problemType: 'CODE_COMPLETION',
+    score: 100,
+    timeLimit: 400,
+    memoryLimit: 64,
+    codeSizeLimit: 16,
+    content: '![1.jpg](~/72db82b1-f40c-47d9-8442-788e32cc7ec0.jpg)',
+    isHtml: false,
+    samples: [],
+    judgeProgram: '',
+    judgeProgramFromApi: false
+  });
+  assert.ok(pageHtml.includes('<meta name="referrer" content="no-referrer">'));
 });

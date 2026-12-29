@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
+const { stripPtaContext } = require('../workspace/codeHelper');
 
 function swapCompilerExecutable(compilerPath, isC) {
   const hasSep = compilerPath.includes('/') || compilerPath.includes('\\');
@@ -143,7 +144,8 @@ function spliceJudgeProgram(userCode, judgeProgram) {
   if (!placeholderRegex.test(judge)) {
     return null;
   }
-  return judge.replace(placeholderRegex, () => String(userCode || ''));
+  const cleanCode = stripPtaContext(userCode);
+  return judge.replace(placeholderRegex, () => cleanCode);
 }
 
 async function runLocalTests({
@@ -189,8 +191,9 @@ async function runLocalTests({
 
     if (problemType === 'CODE_COMPLETION') {
       const userCode = fs.readFileSync(filePath, 'utf8');
-      if (!/\bmain\s*\(/.test(userCode)) {
-        const combined = spliceJudgeProgram(userCode, judgeProgram);
+      const cleanUserCode = stripPtaContext(userCode);
+      if (!/\bmain\s*\(/.test(cleanUserCode)) {
+        const combined = spliceJudgeProgram(cleanUserCode, judgeProgram);
         if (!combined) {
           outputChannel.appendLine(
             '当前为函数题且未检测到裁判测试程序占位符，无法单独本地编译运行，请直接点击「提交代码」由 PTA 裁判程序评测。'

@@ -20,7 +20,8 @@ const COMPILER_OPTIONS = [
   { label: 'GXX (C++)', description: '适合 C++ 算法题与 PAT/GPLT', value: 'GXX' },
   { label: 'CLANGXX (Clang++)', description: 'Clang C++ 编译器', value: 'CLANGXX' },
   { label: 'PYTHON3 (Python 3)', description: 'Python 3 解释器', value: 'PYTHON3' },
-  { label: 'JAVAC (Java)', description: 'Java 编译器', value: 'JAVAC' }
+  { label: 'JAVAC (Java)', description: 'Java 编译器', value: 'JAVAC' },
+  { label: 'RUSTC (Rust)', description: 'Rust 编译器', value: 'RUSTC' }
 ];
 
 function getDefaultCompiler() {
@@ -44,6 +45,9 @@ function inferCompilerFromDocument(doc) {
   }
   if (lang === 'java') {
     return 'JAVAC';
+  }
+  if (lang === 'rust') {
+    return 'RUSTC';
   }
   return getDefaultCompiler();
 }
@@ -597,8 +601,8 @@ function activate(context) {
       { label: '$(cloud-upload) 提交当前代码', detail: '自动识别 @pta 文件头或当前题面并轮询评测结果（Alt+P Enter）', cmd: 'pta.submitCode' },
       { label: '$(beaker) 本地测试样例', detail: '自动提取题面样例并在本地编译/运行（Alt+P T）', cmd: 'pta.localTest' },
       { label: '$(history) 查看最近一次评测', detail: '重新打开最近提交的评测结果面板（Alt+P R）', cmd: 'pta.lastSubmission' },
-      { label: `$(settings-gear) 切换默认编译器（当前: ${currentCompiler}）`, detail: '一键切换 C / C++ / Clang++ / Python 3 / Java', cmd: 'pta.selectCompiler' },
-      { label: '$(file-code) 编辑自定义缺省源', detail: '自定义 C / C++ / Python / Java 编程题初始代码模板', cmd: 'pta.editTemplate' },
+      { label: `$(settings-gear) 切换默认编译器（当前: ${currentCompiler}）`, detail: '一键切换 C / C++ / Clang++ / Python 3 / Java / Rust', cmd: 'pta.selectCompiler' },
+      { label: '$(file-code) 编辑自定义缺省源', detail: '自定义 C / C++ / Python / Java / Rust 编程题初始代码模板', cmd: 'pta.editTemplate' },
       { label: '$(globe) 内置浏览器打开 PTA', detail: '在 VS Code 内置浏览器打开 https://pintia.cn', cmd: 'pta.openInBrowser' },
       { label: '$(cloud-download) 检查插件更新', detail: '检查 GitHub 最新 Release 并支持一键覆盖更新', cmd: 'pta.checkUpdate' },
       authManager.isLoggedIn

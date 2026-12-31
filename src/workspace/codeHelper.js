@@ -8,7 +8,8 @@ const TEMPLATE_LANGS = [
   { label: 'C (GCC)', compiler: 'GCC', langKey: 'c' },
   { label: 'C++ (GXX / CLANGXX)', compiler: 'GXX', langKey: 'cpp' },
   { label: 'Python 3 (PYTHON3)', compiler: 'PYTHON3', langKey: 'python' },
-  { label: 'Java (JAVAC)', compiler: 'JAVAC', langKey: 'java' }
+  { label: 'Java (JAVAC)', compiler: 'JAVAC', langKey: 'java' },
+  { label: 'Rust (RUSTC)', compiler: 'RUSTC', langKey: 'rust' }
 ];
 
 function getExtensionForCompiler(compiler) {
@@ -19,6 +20,8 @@ function getExtensionForCompiler(compiler) {
       return '.py';
     case 'JAVAC':
       return '.java';
+    case 'RUSTC':
+      return '.rs';
     default:
       return '.cpp';
   }
@@ -32,6 +35,8 @@ function getTemplateLangKey(compiler) {
       return 'python';
     case 'JAVAC':
       return 'java';
+    case 'RUSTC':
+      return 'rust';
     default:
       return 'cpp';
   }
@@ -51,6 +56,9 @@ function getBuiltinTemplateBody(compiler) {
   }
   if (upperCompiler === 'JAVAC') {
     return 'import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        $0\n    }\n}\n';
+  }
+  if (upperCompiler === 'RUSTC') {
+    return 'fn main() {\n    $0\n}\n';
   }
   return '#include <iostream>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    $0\n    return 0;\n}\n';
 }

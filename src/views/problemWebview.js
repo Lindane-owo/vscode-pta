@@ -132,7 +132,7 @@ function splitTableRow(line) {
 }
 
 const SAMPLE_LANGS = new Set(['in', 'out', 'input', 'output', 'text', 'txt', 'plain']);
-const CODE_LANGS = new Set(['c', 'cpp', 'c++', 'cc', 'cxx', 'h', 'hpp', 'java', 'python', 'py', 'js', 'ts']);
+const CODE_LANGS = new Set(['c', 'cpp', 'c++', 'cc', 'cxx', 'h', 'hpp', 'java', 'python', 'py', 'rust', 'rs', 'js', 'ts']);
 
 function shouldHighlightCode(code, lang) {
   const normalizedLang = String(lang || '').trim().toLowerCase();

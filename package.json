@@ -198,7 +198,8 @@
             "GCC",
             "CLANGXX",
             "PYTHON3",
-            "JAVAC"
+            "JAVAC",
+            "RUSTC"
           ],
           "default": "GCC",
           "description": "提交代码时使用的默认编译器（默认为 C / GCC，可通过快捷菜单一键切换）。"
@@ -230,6 +231,21 @@
           "default": "",
           "description": "本地测试样例时使用的 C/C++ 编译器路径。留空则自动继承 C_Cpp.default.compilerPath 或系统 PATH 中的 g++。"
         },
+        "pta.javaCompilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "本地测试样例时使用的 Java 编译器（javac）路径。留空则使用系统 PATH 中的 javac。"
+        },
+        "pta.javaRuntimePath": {
+          "type": "string",
+          "default": "",
+          "description": "本地运行 Java 程序时使用的 java 路径。留空则自动使用 javac 同目录下的 java，找不到时使用系统 PATH 中的 java。"
+        },
+        "pta.rustCompilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "本地测试样例时使用的 Rust 编译器（rustc）路径。留空则使用系统 PATH 中的 rustc。"
+        },
         "pta.webviewViewColumn": {
           "type": "string",
           "enum": [
@@ -252,7 +268,8 @@
             "c": "",
             "cpp": "",
             "python": "",
-            "java": ""
+            "java": "",
+            "rust": ""
           },
           "properties": {
             "c": {
@@ -274,6 +291,11 @@
               "type": "string",
               "default": "",
               "description": "自定义 Java 编程题缺省源文件路径（留空则使用插件管理的模板文件或内置默认）。"
+            },
+            "rust": {
+              "type": "string",
+              "default": "",
+              "description": "自定义 Rust (RUSTC) 编程题缺省源文件路径（留空则使用插件管理的模板文件或内置默认）。"
             }
           },
           "description": "可选：按语言指定外部自定义缺省源模板文件路径（仅对编程题生效）。"
